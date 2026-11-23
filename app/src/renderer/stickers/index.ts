@@ -1,0 +1,36 @@
+import type { ReactNode } from 'react'
+import type { PetState } from '../../shared/types'
+import { discoverPngPacks } from './pngPacks'
+import { svgPack } from './svgPack'
+import { catPack } from './catPack'
+
+type StickerPackType = 'svg' | 'png'
+
+interface StickerPackBase {
+  id: string
+  name: string
+  type: StickerPackType
+}
+
+export interface SvgStickerPack extends StickerPackBase {
+  type: 'svg'
+  faces: Record<PetState, ReactNode>
+}
+
+export interface PngStickerPack extends StickerPackBase {
+  type: 'png'
+  faces: Record<PetState, string>
+}
+
+export type StickerPack = SvgStickerPack | PngStickerPack
+
+const pngPacks = discoverPngPacks()
+const PACKS: StickerPack[] = [catPack, ...pngPacks, svgPack]
+
+export function getPackById(id: string): StickerPack {
+  return PACKS.find((p) => p.id === id) ?? PACKS[0]
+}
+
+export function getAvailablePacks(): StickerPack[] {
+  return PACKS
+}

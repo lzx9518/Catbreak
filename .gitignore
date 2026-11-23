@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+out/
+app/out/
+app/dist/
+
+# Compiled TypeScript intermediate (not needed at runtime)
+/shared/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Environment
+.env
+.env.local
+
+# Electron
+app/release/
+
+# Project instructions
+CLAUDE.md
+AGENTS.md
+
+# Local tool state
+.claude/
+Microsoft/Windows/PowerShell/ModuleAnalysisCache

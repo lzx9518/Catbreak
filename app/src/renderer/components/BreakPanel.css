@@ -1,0 +1,292 @@
+.break-panel {
+  -webkit-app-region: no-drag;
+  width: 272px;
+  max-height: 540px;
+  overflow-y: auto;
+  padding: 14px 16px 12px;
+  background: #fffaf3;
+  color: #3b2a20;
+  border: 1.5px solid #f0d9bd;
+  border-radius: 16px;
+  box-shadow: 0 6px 18px rgba(59, 42, 32, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: panel-pop 0.25s ease-out;
+}
+
+@keyframes panel-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+
+.break-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.break-head .kind {
+  font-size: 12px;
+  font-weight: 600;
+  color: #b0702c;
+  letter-spacing: 0.02em;
+}
+
+.break-head .close {
+  border: none;
+  background: none;
+  font-size: 18px;
+  line-height: 1;
+  color: #b8a594;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.break-head .close:hover {
+  color: #3b2a20;
+}
+
+.break-title {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.flashcard {
+  border: 1.5px dashed #e8c9a3;
+  background: #fff;
+  border-radius: 12px;
+  padding: 14px 12px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.flashcard.flipped {
+  cursor: default;
+  border-style: solid;
+}
+
+.card-front {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.card-back {
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: #5a4535;
+}
+
+.card-hint {
+  font-size: 12px;
+  color: #b8a594;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+.btn {
+  flex: 1;
+  border: 1.5px solid #e8c9a3;
+  background: #fff;
+  color: #3b2a20;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: #fdf0df;
+}
+
+.btn.primary {
+  background: #f4a259;
+  border-color: #f4a259;
+  color: #fff;
+}
+
+.btn.primary:hover {
+  background: #e88f3f;
+}
+
+.btn.small {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.break-foot {
+  font-size: 11px;
+  color: #b8a594;
+}
+
+.break-panel.callback,
+.break-panel.celebrate {
+  align-items: center;
+  text-align: center;
+}
+
+.callback-emoji {
+  font-size: 32px;
+  animation: paw-bounce 0.6s ease-in-out 3;
+}
+
+@keyframes paw-bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+.callback-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.callback-sub {
+  font-size: 12px;
+  color: #8a7462;
+}
+
+.callback-pending {
+  width: 100%;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: #fdf0df;
+  border-radius: 10px;
+}
+
+.break-panel .row {
+  width: 100%;
+}
+
+/* Keep the answer buttons in view when a long bilingual card scrolls */
+.break-panel > .row {
+  position: sticky;
+  bottom: -12px;
+  margin-bottom: -12px;
+  padding: 8px 0 12px;
+  background: #fffaf3;
+}
+
+.card-source {
+  font-size: 11px;
+  color: #b8a594;
+}
+
+.quiz {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quiz .card-front {
+  font-size: 15px;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.choice {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  text-align: left;
+  border: 1.5px solid #e8c9a3;
+  background: #fff;
+  color: #3b2a20;
+  border-radius: 10px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.choice:hover:not(:disabled) {
+  background: #fdf0df;
+}
+
+.choice:disabled {
+  cursor: default;
+}
+
+.choice-letter {
+  font-weight: 700;
+  color: #b0702c;
+  flex-shrink: 0;
+}
+
+.choice.right {
+  border-color: #6aa84f;
+  background: #eef6e9;
+}
+
+.choice.wrong {
+  border-color: #d0614b;
+  background: #fbece8;
+}
+
+.choice.dim {
+  opacity: 0.55;
+}
+
+.quiz-result {
+  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quiz-result.right {
+  background: #eef6e9;
+  color: #3f6b2f;
+}
+
+.quiz-result.wrong {
+  background: #fbece8;
+  color: #9a3b27;
+}
+
+.quiz-result .card-back {
+  color: #5a4535;
+  font-size: 13px;
+}
+
+/* Bilingual cards: English from the slides first, the Chinese a step quieter below */
+.card-zh {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #8a7462;
+  margin-top: -4px;
+}
+
+.card-back.zh {
+  padding-top: 6px;
+  border-top: 1px dashed #f0d9bd;
+  color: #8a7462;
+}
+
+.btn.narrow {
+  flex: 0 0 auto;
+  padding-left: 8px;
+  padding-right: 8px;
+}

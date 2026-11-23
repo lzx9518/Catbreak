@@ -1,0 +1,414 @@
+/* The pet window is transparent and unscrollable; the settings window is a normal page. */
+html:has(.settings),
+body:has(.settings),
+#root:has(.settings) {
+  overflow: auto;
+  background: #fffaf3;
+}
+
+.settings {
+  min-height: 100vh;
+  color: #3b2a20;
+  background: #fffaf3;
+  padding: 24px 28px 0;
+  font-size: 14px;
+  user-select: text;
+}
+
+.settings.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8a7462;
+}
+
+.settings header h1 {
+  font-size: 20px;
+}
+
+.settings header p,
+.settings .hint {
+  color: #8a7462;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.settings section {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid #f0d9bd;
+}
+
+.settings h2 {
+  font-size: 15px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.settings .count {
+  font-size: 12px;
+  font-weight: 400;
+  color: #8a7462;
+}
+
+.settings input,
+.settings textarea {
+  font: inherit;
+  color: inherit;
+  border: 1.5px solid #e8c9a3;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: #fff;
+  outline: none;
+}
+
+.settings input:focus,
+.settings textarea:focus {
+  border-color: #f4a259;
+}
+
+.settings label.inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings label.inline input[type='number'] {
+  width: 72px;
+  text-align: center;
+}
+
+.settings input.wide {
+  flex: 1;
+  min-width: 160px;
+}
+
+.cats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cat {
+  background: #fff;
+  border: 1px solid #f0d9bd;
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+
+.cat.expanded {
+  border-color: #e8c9a3;
+}
+
+.cat-row {
+  display: grid;
+  grid-template-columns: 40px minmax(72px, 120px) 1fr 44px 28px;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings .cat-emoji {
+  width: 40px;
+  padding: 4px 0;
+  text-align: center;
+  font-size: 18px;
+}
+
+.settings .cat-name {
+  min-width: 0;
+  font-weight: 600;
+}
+
+/* Slider: orange fill on a soft beige track instead of the native dark one */
+.settings input[type='range'] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 22px;
+  border: none;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.settings input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(to right, #f4a259 var(--fill, 0%), #f3e3cf var(--fill, 0%));
+}
+
+.settings input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: #f4a259;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 3px rgba(59, 42, 32, 0.3);
+}
+
+.settings input[type='range']:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid #e88f3f;
+  outline-offset: 1px;
+}
+
+.cat-summary {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 2px 0 0 50px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: #8a7462;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.cat-body {
+  margin-top: 10px;
+  padding: 10px 0 4px 50px;
+  border-top: 1px dashed #f0d9bd;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cat-body .hint {
+  margin-top: 0;
+}
+
+.settings .hint.warn {
+  color: #c0392b;
+}
+
+.open-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings .btn.small {
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.settings .btn.danger {
+  align-self: flex-start;
+  color: #c0392b;
+  border-color: #f1c4bd;
+}
+
+.settings .btn.add-cat {
+  margin-top: 10px;
+  width: 100%;
+  border-style: dashed;
+  color: #b0702c;
+}
+
+.weight-pct {
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.weight-pct.off {
+  color: #b8a594;
+  font-weight: 400;
+}
+
+.settings .list,
+.settings .cards {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings .list li {
+  display: flex;
+  gap: 6px;
+}
+
+.settings .list li input {
+  flex: 1;
+}
+
+.settings .icon {
+  border: none;
+  background: none;
+  color: #b8a594;
+  font-size: 18px;
+  width: 28px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.settings .icon:hover {
+  color: #c0392b;
+}
+
+.add-row,
+.card-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.add-row input {
+  flex: 1;
+}
+
+.card-form {
+  flex-direction: column;
+  margin: 0 0 12px;
+}
+
+.card-form textarea {
+  resize: vertical;
+}
+
+.card-form .btn {
+  align-self: flex-end;
+}
+
+.settings .cards li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px 8px 12px;
+  background: #fff;
+  border: 1px solid #f0d9bd;
+  border-radius: 10px;
+}
+
+.card-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.card-text span {
+  color: #8a7462;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings .due {
+  font-size: 11px;
+  color: #b0702c;
+  white-space: nowrap;
+}
+
+.settings .btn {
+  flex: none;
+  border: 1.5px solid #e8c9a3;
+  background: #fff;
+  color: #3b2a20;
+  border-radius: 10px;
+  padding: 7px 16px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings .btn:hover:not(:disabled) {
+  background: #fdf0df;
+}
+
+.settings .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.settings .btn.primary {
+  background: #f4a259;
+  border-color: #f4a259;
+  color: #fff;
+}
+
+.settings .btn.primary:hover:not(:disabled) {
+  background: #e88f3f;
+}
+
+.settings .btn.ghost {
+  border-color: transparent;
+  background: transparent;
+  color: #b0702c;
+}
+
+.settings footer {
+  position: sticky;
+  bottom: 0;
+  margin: 24px -28px 0;
+  padding: 12px 28px;
+  background: #fffaf3;
+  border-top: 1px solid #f0d9bd;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings footer .status {
+  flex: 1;
+  text-align: right;
+  font-size: 12px;
+  color: #8a7462;
+}
+
+.settings .icon.expand {
+  font-size: 14px;
+  transition: transform 0.15s ease;
+}
+
+.settings .icon.expand[aria-expanded='true'] {
+  transform: rotate(180deg);
+}
+
+.settings .tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 3px;
+  background: #f3e3cf;
+  border-radius: 10px;
+  width: fit-content;
+}
+
+.settings .tabs button {
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #8a7462;
+  padding: 6px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.settings .tabs button.active {
+  background: #fff;
+  color: #3b2a20;
+  box-shadow: 0 1px 2px rgba(59, 42, 32, 0.12);
+}
+
+.card-text .card-meta {
+  font-style: normal;
+  font-size: 11px;
+  color: #b0702c;
+}
