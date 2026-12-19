@@ -1,9 +1,8 @@
 name: Publish to npm
 
+# Manual only: release tags are used for the .dmg on GitHub Releases, not for npm.
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 jobs:
   publish:

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, screen, Menu, nativeImage, Notification, shell, Tray } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, screen, Menu, nativeImage, Notification, shell, Tray } from 'electron'
 import { execFile } from 'child_process'
 import { join } from 'path'
 import { watch } from 'chokidar'
@@ -13,6 +13,7 @@ import { getStatusWatchOptions } from './status-watch-options'
 import { BreakCoach, type CallbackReason } from './break-coach'
 import { BreakContent } from './break-content'
 import { sendPhonePush } from './push'
+import { isHookConfigured, removeHooks, setupHooks } from './hooks-setup'
 
 const STATUS_DIR = join(homedir(), '.cat-break')
 
@@ -190,6 +191,7 @@ function showPackContextMenu(): void {
 
 function commonMenuItems(): Electron.MenuItemConstructorOptions[] {
   return [
+    ...(hooksConfigured ? [] : [{ label: '接上 Claude Code…', click: () => { connectClaudeCode().catch(() => {}) } }, { type: 'separator' as const }]),
     { label: '设置任务…', click: () => openSettingsWindow() },
     { label: '今日统计', click: () => openSettingsWindow('stats') },
     { label: '现在来一个任务', click: () => { offerBreak(true).catch(() => {}) } },
@@ -200,6 +202,7 @@ function commonMenuItems(): Electron.MenuItemConstructorOptions[] {
       click: (): void => setHiddenByUser(!hiddenByUser)
     },
     { type: 'separator' },
+    ...(hooksConfigured && app.isPackaged ? [{ label: '断开 Claude Code', click: () => { disconnectClaudeCode().catch(() => {}) } }] : []),
     { label: '退出小猫', click: () => app.quit() }
   ]
 }
@@ -676,6 +679,71 @@ if (!gotSingleInstanceLock) {
   })
 }
 
+let hooksConfigured = true
+const HOOKS_DECLINED_FILE = join(homedir(), '.cat-break', 'hooks-declined')
+
+/** A node binary from the login shell, else this app's own Electron run as node (works without Node installed). */
+function resolveNodeCommand(): Promise<string> {
+  return new Promise((resolve) => {
+    execFile('/bin/zsh', ['-lc', 'command -v node'], { timeout: 5000 }, (err, out) => {
+      const path = out?.trim().split('\n').pop() ?? ''
+      resolve(!err && path.startsWith('/') ? `"${path}"` : `ELECTRON_RUN_AS_NODE=1 "${process.execPath}"`)
+    })
+  })
+}
+
+/** Copy the hook scripts and add them to ~/.claude/settings.json (a backup is kept). */
+async function connectClaudeCode(): Promise<void> {
+  const nodeCommand = await resolveNodeCommand()
+  const ok = await setupHooks({ getHookSourcePath: () => join(process.resourcesPath, 'hooks', 'status-reporter.js'), nodeCommand })
+  hooksConfigured = ok
+  updateTrayMenu()
+  await dialog.showMessageBox({
+    type: ok ? 'info' : 'error',
+    message: ok ? '已接上 Claude Code' : '没能接上 Claude Code',
+    detail: ok
+      ? '新开的 Claude Code 会话里，AI 一开始干活小猫就能感知到。\n原来的设置备份在 ~/.claude/settings.json.backup-*。'
+      : '请看 ~/.cat-break/app.log，或在仓库的 README 里找手动设置的方法。'
+  })
+}
+
+async function disconnectClaudeCode(): Promise<void> {
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    buttons: ['断开', '取消'],
+    defaultId: 1,
+    cancelId: 1,
+    message: '断开 Claude Code？',
+    detail: '会从 ~/.claude/settings.json 删掉小猫的 hooks，其他设置不动（原文件先备份）。之后小猫就不知道 AI 的状态了。'
+  })
+  if (response !== 0) return
+  try {
+    await removeHooks()
+    hooksConfigured = false
+    await writeFile(HOOKS_DECLINED_FILE, new Date().toISOString())
+    updateTrayMenu()
+  } catch (err) {
+    await dialog.showMessageBox({ type: 'error', message: '没能断开', detail: String(err) })
+  }
+}
+
+/** First launch of the installed app: offer to wire up Claude Code's hooks. */
+async function offerHookSetup(): Promise<void> {
+  hooksConfigured = await isHookConfigured()
+  updateTrayMenu()
+  if (hooksConfigured || !app.isPackaged || existsSync(HOOKS_DECLINED_FILE)) return
+  const { response } = await dialog.showMessageBox({
+    type: 'question',
+    buttons: ['接上', '以后再说'],
+    defaultId: 0,
+    cancelId: 1,
+    message: '要让小猫接上 Claude Code 吗？',
+    detail: '小猫通过 Claude Code 的 hooks 知道 AI 在思考还是做完了。\n会在 ~/.claude/settings.json 里加几条 hooks，原文件会先备份。\n以后也可以点菜单栏的 🐱 →「接上 Claude Code…」。'
+  })
+  if (response === 0) await connectClaudeCode()
+  else await writeFile(HOOKS_DECLINED_FILE, new Date().toISOString())
+}
+
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return
   app.setName('小猫课间')
@@ -710,6 +778,7 @@ app.whenReady().then(async () => {
   if (process.env.CAT_BREAK_OPEN_SETTINGS) openSettingsWindow()
   setupStatusWatcher()
   setupUsageWatcher()
+  offerHookSetup().catch((err) => console.error('[hooks] setup offer failed:', err))
 
   // Set custom dock icon on macOS
   if (process.platform === 'darwin') {

@@ -1,5 +1,6 @@
 appId: com.cat-break.app
-productName: Cat Break
+productName: 小猫课间
+artifactName: CatBreak-${version}-${arch}.${ext}
 directories:
   output: dist
   buildResources: resources
@@ -9,8 +10,14 @@ files:
 extraResources:
   - from: ../hooks
     to: hooks
+  - from: ../lib/status-writer.js
+    to: lib/status-writer.js
 mac:
-  target: dmg
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  # No Apple Developer ID: ad-hoc sign so Apple Silicon runs it (Gatekeeper still asks once).
+  identity: "-"
   icon: resources/icon.icns
   category: public.app-category.utilities
 dmg:

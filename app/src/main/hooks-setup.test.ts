@@ -29,7 +29,7 @@ vi.mock('fs/promises', () => ({
 }))
 
 // Now import the module under test
-const { isHookConfigured, setupHooks, createHookConfig, COMPANION_HOOKS_DIR, CLAUDE_SETTINGS_FILE, STATUS_DIR } =
+const { isHookConfigured, setupHooks, removeHooks, createHookConfig, COMPANION_HOOKS_DIR, CLAUDE_SETTINGS_FILE, STATUS_DIR } =
   await import('./hooks-setup')
 
 describe('createHookConfig', () => {
@@ -335,5 +335,44 @@ describe('setupHooks', () => {
       join(STATUS_DIR, 'lib'),
       { recursive: true }
     )
+  })
+})
+
+describe('createHookConfig with a node command', () => {
+  it('uses the given command to run the script', () => {
+    const config = createHookConfig('/h/status-reporter.js', 'ELECTRON_RUN_AS_NODE=1 "/Applications/x.app/Contents/MacOS/x"')
+    expect(config.Stop).toEqual([
+      { hooks: [{ type: 'command', command: 'ELECTRON_RUN_AS_NODE=1 "/Applications/x.app/Contents/MacOS/x" "/h/status-reporter.js"' }] }
+    ])
+  })
+})
+
+describe('removeHooks', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockWriteFile.mockResolvedValue(undefined)
+    mockCopyFile.mockResolvedValue(undefined)
+  })
+
+  it('removes only cat-break hooks, keeps the rest and backs up first', async () => {
+    mockExistsSync.mockReturnValue(true)
+    mockReadFile.mockResolvedValue(JSON.stringify({
+      model: 'x',
+      hooks: {
+        Stop: [{ hooks: [{ command: 'node "/u/.cat-break/hooks/status-reporter.js"' }] }],
+        PreToolUse: [
+          { matcher: 'Bash', hooks: [{ command: 'other-hook' }] },
+          { matcher: '*', hooks: [{ command: 'node "/u/.cat-break/hooks/status-reporter.js"' }] }
+        ]
+      }
+    }))
+
+    await removeHooks()
+
+    expect(mockCopyFile).toHaveBeenCalledWith(CLAUDE_SETTINGS_FILE, expect.stringContaining('.backup-'))
+    const written = JSON.parse(mockWriteFile.mock.calls[0][1] as string)
+    expect(written.model).toBe('x')
+    expect(written.hooks.Stop).toBeUndefined()
+    expect(written.hooks.PreToolUse).toEqual([{ matcher: 'Bash', hooks: [{ command: 'other-hook' }] }])
   })
 })

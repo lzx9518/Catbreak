@@ -20,6 +20,25 @@ Claude Code hooks ──> ~/.cat-break/sessions.json ──> 小猫 App
   - 🧠 **复习卡片**：点一下看答案，选「记得 / 忘了」，按间隔重复自动安排下次复习（1、2、4、8、16 天）
 - 同一种任务不会连着出现两次；每天完成次数会显示在卡片底部。
 
+## 安装（Mac + Claude Code）
+
+需要：macOS（Apple 芯片或 Intel 都行）、已经在用 [Claude Code](https://claude.com/claude-code)。Windows 暂时不支持。
+
+1. 到 [Releases](https://github.com/lzx9518/Catbreak/releases/latest) 下载 dmg：Apple 芯片（M1 及以后）选 `arm64`，老款 Intel Mac 选 `x64`。
+2. 打开 dmg，把「小猫课间」拖进「应用程序」。
+3. **第一次打开会被 macOS 拦下来**（这个 App 没有花钱做苹果签名，不是坏了）：
+   - 双击打开 → 弹窗点「完成」/「取消」；
+   - 打开「系统设置 → 隐私与安全性」，拉到底，点「小猫课间」旁边的「仍要打开」，再输一次密码。
+   - 也可以在终端运行一行，效果一样：
+     ```bash
+     xattr -dr com.apple.quarantine "/Applications/小猫课间.app"
+     ```
+4. 小猫出来后会问「要让小猫接上 Claude Code 吗？」，点「接上」。它会在 `~/.claude/settings.json` 里加几条 hooks（原文件先备份成 `settings.json.backup-*`）。之后**新开**的 Claude Code 会话就能让小猫感知到 AI 的状态。
+   - 当时点了「以后再说」也没关系：点菜单栏的 🐱 →「接上 Claude Code…」。
+5. 试一下：在 Claude Code 里让 AI 做件要花半分钟以上的事，20 秒后小猫会弹出小任务。
+
+不想用了：菜单栏 🐱 →「断开 Claude Code」，再把 App 拖进废纸篓；设置和记录在 `~/.cat-break/`，可以一起删掉。
+
 ## 启动 / 召唤小猫
 
 - **双击「应用程序」里的「小猫课间」**（或 Spotlight 搜「小猫」）就能启动；小猫已经在运行时，再打开一次会把它叫回屏幕上（包括「暂时藏起」的时候）。
@@ -27,7 +46,7 @@ Claude Code hooks ──> ~/.cat-break/sessions.json ──> 小猫 App
 - 退出：右键小猫或点菜单栏 🐱 →「退出小猫」。
 - 命令行启动也可以：`./start.sh`
 
-第一次用需要先装好依赖并接上 hooks（已经帮你做过了）：
+从源码运行（开发用）需要先装好依赖并接上 hooks：
 
 ```bash
 npm install --ignore-scripts && (cd app && npm install)
@@ -109,11 +128,22 @@ Claude 的定时任务「每日考前复习卡片」每天早上 8 点多运行�
 
 ## 卸载 hooks
 
+装的是 dmg 版：菜单栏 🐱 →「断开 Claude Code」。从源码运行的：
+
 ```bash
 node scripts/preuninstall.js
 ```
 
 会从 `~/.claude/settings.json` 里删掉小猫的 hooks（安装时的原始设置备份在 `~/.claude/settings.json.backup-*`）。
+
+## 自己打包 dmg
+
+```bash
+npm install --ignore-scripts && (cd app && npm install)
+npm run build:scripts && cd app && npm run build && npx electron-builder --mac
+```
+
+产物在 `app/dist/`：`CatBreak-<版本>-arm64.dmg` 和 `CatBreak-<版本>-x64.dmg`。没有苹果开发者账号，所以只做了 ad-hoc 签名，第一次打开要按上面第 3 步放行。
 
 ## 下一版
 

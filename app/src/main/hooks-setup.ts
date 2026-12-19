@@ -8,8 +8,9 @@ export const COMPANION_HOOKS_DIR = join(STATUS_DIR, 'hooks')
 export const CLAUDE_DIR = join(homedir(), '.claude')
 export const CLAUDE_SETTINGS_FILE = join(CLAUDE_DIR, 'settings.json')
 
-export function createHookConfig(hookScriptPath: string): Record<string, unknown[]> {
-  const command = `node "${hookScriptPath}"`
+/** `nodeCommand` runs the hook script: a node binary, or the app's own Electron in node mode. */
+export function createHookConfig(hookScriptPath: string, nodeCommand = 'node'): Record<string, unknown[]> {
+  const command = `${nodeCommand} "${hookScriptPath}"`
   return {
     UserPromptSubmit: [{ hooks: [{ type: 'command', command }] }],
     PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command }] }],
@@ -39,13 +40,15 @@ export async function isHookConfigured(): Promise<boolean> {
 
 export interface SetupHooksOptions {
   getHookSourcePath: () => string
+  nodeCommand?: string
 }
 
-export async function setupHooks(options: SetupHooksOptions): Promise<void> {
+/** Resolves true when the hooks are in place (already, or newly written). */
+export async function setupHooks(options: SetupHooksOptions): Promise<boolean> {
   // Check if hooks are already configured
   if (await isHookConfigured()) {
     console.log('Cat Break hooks already configured')
-    return
+    return true
   }
 
   console.log('Setting up Cat Break hooks...')
@@ -64,7 +67,7 @@ export async function setupHooks(options: SetupHooksOptions): Promise<void> {
 
   if (!existsSync(sourcePath)) {
     console.error('Hook source not found:', sourcePath)
-    return
+    return false
   }
 
   await copyFile(sourcePath, destPath)
@@ -74,7 +77,7 @@ export async function setupHooks(options: SetupHooksOptions): Promise<void> {
   const libSourcePath = join(dirname(sourcePath), '..', 'lib', 'status-writer.js')
   if (!existsSync(libSourcePath)) {
     console.error('Lib source not found:', libSourcePath)
-    return
+    return false
   }
   const libDestDir = join(STATUS_DIR, 'lib')
   if (!existsSync(libDestDir)) {
@@ -105,7 +108,7 @@ export async function setupHooks(options: SetupHooksOptions): Promise<void> {
     claudeSettings.hooks = {}
   }
   const hooks = claudeSettings.hooks as Record<string, unknown[]>
-  const newHooks = createHookConfig(destPath)
+  const newHooks = createHookConfig(destPath, options.nodeCommand)
 
   for (const [eventName, eventHooks] of Object.entries(newHooks)) {
     if (!hooks[eventName]) {
@@ -128,4 +131,24 @@ export async function setupHooks(options: SetupHooksOptions): Promise<void> {
   // Write updated settings
   await writeFile(CLAUDE_SETTINGS_FILE, JSON.stringify(claudeSettings, null, 2))
   console.log('Updated Claude settings at', CLAUDE_SETTINGS_FILE)
+  return true
+}
+
+/** Remove Cat Break's hooks from ~/.claude/settings.json, keeping every other setting (a backup is kept). */
+export async function removeHooks(): Promise<boolean> {
+  if (!existsSync(CLAUDE_SETTINGS_FILE)) return true
+  const content = await readFile(CLAUDE_SETTINGS_FILE, 'utf-8')
+  const settings = JSON.parse(content) as { hooks?: Record<string, Array<{ hooks?: Array<{ command?: string }> }>> }
+  if (!settings.hooks) return true
+  await copyFile(CLAUDE_SETTINGS_FILE, `${CLAUDE_SETTINGS_FILE}.backup-${Date.now()}`)
+  const ours = (h: { hooks?: Array<{ command?: string }> }): boolean =>
+    h.hooks?.some((hook) => hook.command?.includes('.cat-break') || hook.command?.includes('claude-companion')) ?? false
+  for (const [event, list] of Object.entries(settings.hooks)) {
+    if (!Array.isArray(list)) continue
+    const kept = list.filter((h) => !ours(h))
+    if (kept.length) settings.hooks[event] = kept
+    else delete settings.hooks[event]
+  }
+  await writeFile(CLAUDE_SETTINGS_FILE, JSON.stringify(settings, null, 2))
+  return true
 }
