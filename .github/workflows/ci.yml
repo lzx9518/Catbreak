@@ -20,7 +20,8 @@ jobs:
           node-version: '22'
 
       - name: Install root dependencies
-        run: rm package-lock.json && npm install
+        # Use the committed lockfile; --ignore-scripts skips the interactive hook setup in postinstall.
+        run: npm ci --ignore-scripts
 
       - name: Verify generated script artifacts
         run: |
@@ -29,7 +30,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: app
-        run: rm package-lock.json && npm install
+        run: npm ci
 
       - name: Lint
         working-directory: app

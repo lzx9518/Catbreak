@@ -16,11 +16,11 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - name: Install root dependencies
-        run: rm package-lock.json && npm install
+        run: npm ci --ignore-scripts
 
       - name: Install app dependencies
         working-directory: app
-        run: rm package-lock.json && npm install
+        run: npm ci
 
       - name: Build
         run: npm run build
