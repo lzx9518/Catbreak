@@ -1,6 +1,6 @@
 {
   "name": "cat-break",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "description": "Desktop pet that shows your AI coding agent's real-time status",
   "bin": {
     "cat-break": "./bin/cat-break.js"

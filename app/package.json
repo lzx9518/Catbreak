@@ -1,6 +1,6 @@
 {
   "name": "cat-break-dev",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "type": "module",
   "private": true,
   "description": "Desktop pet that shows your AI coding agent's real-time status (development)",

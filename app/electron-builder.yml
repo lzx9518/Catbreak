@@ -4,9 +4,10 @@ artifactName: CatBreak-${version}-${arch}.${ext}
 directories:
   output: dist
   buildResources: resources
+# Production dependencies (chokidar) are added automatically. Don't exclude node_modules:
+# the app would then only start inside this repo, where Node finds the repo's own copy.
 files:
   - out/**/*
-  - "!node_modules"
 extraResources:
   - from: ../hooks
     to: hooks
