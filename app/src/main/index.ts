@@ -5,7 +5,7 @@ import { watch } from 'chokidar'
 import { readFile, mkdir, writeFile } from 'fs/promises'
 import { existsSync, appendFileSync, mkdirSync } from 'fs'
 import { homedir } from 'os'
-import type { Status, MultiSessionStatus, UsageInfo, SessionSource, BreakTask, BreakResult, BreakCallback, SettingsData } from '../shared/types'
+import type { Status, MultiSessionStatus, UsageInfo, SessionSource, BreakTask, BreakResult, BreakCallback, SettingsData, PushConfig } from '../shared/types'
 import { startDevCodexWatcher, stopDevCodexWatcher } from './codex-watcher'
 import { createStatusUpdateCoalescer } from './status-update-coalescer'
 import { buildMultiSessionStatus, legacyToMultiSession, normalizeLegacyStatus, type SessionsFileFormat } from './status-state'
@@ -14,6 +14,7 @@ import { BreakCoach, type CallbackReason } from './break-coach'
 import { BreakContent } from './break-content'
 import { sendPhonePush } from './push'
 import { isHookConfigured, removeHooks, setupHooks } from './hooks-setup'
+import { hasCustomPet, importCustomPet, readCustomPet, IMAGE_EXTENSIONS } from './custom-pet'
 
 const STATUS_DIR = join(homedir(), '.cat-break')
 
@@ -134,7 +135,7 @@ async function loadSettings(): Promise<void> {
   try {
     const content = await readFile(SETTINGS_FILE, 'utf-8')
     const settings: Settings = JSON.parse(content)
-    if (settings.activePack && STICKER_PACKS.some((p) => p.id === settings.activePack)) {
+    if (settings.activePack && (STICKER_PACKS.some((p) => p.id === settings.activePack) || (settings.activePack === 'custom' && hasCustomPet()))) {
       activePack = settings.activePack
     }
     if (typeof settings.soundEnabled === 'boolean') {
@@ -168,10 +169,18 @@ function showPackContextMenu(): void {
     }
   }))
 
+  const customItems: Electron.MenuItemConstructorOptions[] = [
+    { type: 'separator' },
+    ...(hasCustomPet()
+      ? [{ label: '我的形象', type: 'radio' as const, checked: activePack === 'custom', click: () => setActivePack('custom') }]
+      : []),
+    { label: hasCustomPet() ? '换一张自己的图片…' : '用自己的图片…', click: () => { chooseCustomPet().catch((err) => logToFile(`custom pet failed: ${err}`)) } }
+  ]
+
   const menu = Menu.buildFromTemplate([
     ...commonMenuItems(),
     { type: 'separator' },
-    { label: '换形象', submenu: packItems },
+    { label: '换形象', submenu: [...packItems, ...customItems] },
     { type: 'separator' },
     {
       label: '提示音',
@@ -187,6 +196,45 @@ function showPackContextMenu(): void {
     }
   ])
   menu.popup({ window: mainWindow })
+}
+
+// The pet is a non-activating panel, so a dialog opened from its menu would land behind
+// whatever app is in front and look like nothing happened. Bring this app forward first.
+function showOpen(options: Electron.OpenDialogOptions): Promise<Electron.OpenDialogReturnValue> {
+  app.focus({ steal: true })
+  return dialog.showOpenDialog(options)
+}
+
+function showMessage(options: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
+  app.focus({ steal: true })
+  return dialog.showMessageBox(options)
+}
+
+function setActivePack(id: string): void {
+  activePack = id
+  saveSettings().catch((err) => console.error('Failed to save settings:', err))
+  mainWindow?.webContents.send('pack-changed', activePack)
+}
+
+/** Let the user pick their own pet: one image for everything, or several named by state. */
+async function chooseCustomPet(): Promise<void> {
+  const { canceled, filePaths } = await showOpen({
+    title: '选择小猫的新形象',
+    message: '选一张图片就行；想让不同状态不一样，可以多选几张或选一个文件夹，文件名用 idle（平时）、thinking（思考）、working（干活）、done（做完）、waiting（等你确认）。',
+    buttonLabel: '用这个形象',
+    properties: ['openFile', 'openDirectory', 'multiSelections'],
+    filters: [{ name: '图片', extensions: IMAGE_EXTENSIONS }]
+  })
+  if (canceled || filePaths.length === 0) return
+  try {
+    const { skipped } = await importCustomPet(filePaths)
+    setActivePack('custom')
+    if (skipped.length) {
+      await showMessage({ type: 'info', message: '有几张图片太大，没有用上', detail: `${skipped.join('、')}\n每张图片不要超过 8 MB。` })
+    }
+  } catch (err) {
+    await showMessage({ type: 'error', message: '没能换上新形象', detail: err instanceof Error ? err.message : String(err) })
+  }
 }
 
 function commonMenuItems(): Electron.MenuItemConstructorOptions[] {
@@ -556,6 +604,10 @@ ipcMain.handle('get-active-pack', () => {
   return activePack
 })
 
+ipcMain.handle('get-custom-pet', async () => {
+  return await readCustomPet()
+})
+
 ipcMain.handle('get-sound-enabled', () => {
   return soundEnabled
 })
@@ -650,6 +702,10 @@ ipcMain.handle('settings-save', async (_event, data: SettingsData) => {
   coach.setThinkMs(breakContent.config.thinkSeconds * 1000)
 })
 
+ipcMain.handle('push-test', async (_event, push: PushConfig) => {
+  return await sendPhonePush(push, '🐱 小猫课间', '测试成功！AI 做完时，小猫会这样叫你回来。')
+})
+
 ipcMain.handle('stats-log', async (_event, days: number) => {
   const start = new Date()
   start.setHours(0, 0, 0, 0)
@@ -698,7 +754,7 @@ async function connectClaudeCode(): Promise<void> {
   const ok = await setupHooks({ getHookSourcePath: () => join(process.resourcesPath, 'hooks', 'status-reporter.js'), nodeCommand })
   hooksConfigured = ok
   updateTrayMenu()
-  await dialog.showMessageBox({
+  await showMessage({
     type: ok ? 'info' : 'error',
     message: ok ? '已接上 Claude Code' : '没能接上 Claude Code',
     detail: ok
@@ -708,7 +764,7 @@ async function connectClaudeCode(): Promise<void> {
 }
 
 async function disconnectClaudeCode(): Promise<void> {
-  const { response } = await dialog.showMessageBox({
+  const { response } = await showMessage({
     type: 'question',
     buttons: ['断开', '取消'],
     defaultId: 1,
@@ -723,7 +779,7 @@ async function disconnectClaudeCode(): Promise<void> {
     await writeFile(HOOKS_DECLINED_FILE, new Date().toISOString())
     updateTrayMenu()
   } catch (err) {
-    await dialog.showMessageBox({ type: 'error', message: '没能断开', detail: String(err) })
+    await showMessage({ type: 'error', message: '没能断开', detail: String(err) })
   }
 }
 
@@ -732,7 +788,7 @@ async function offerHookSetup(): Promise<void> {
   hooksConfigured = await isHookConfigured()
   updateTrayMenu()
   if (hooksConfigured || !app.isPackaged || existsSync(HOOKS_DECLINED_FILE)) return
-  const { response } = await dialog.showMessageBox({
+  const { response } = await showMessage({
     type: 'question',
     buttons: ['接上', '以后再说'],
     defaultId: 0,
@@ -782,8 +838,9 @@ app.whenReady().then(async () => {
 
   // Set custom dock icon on macOS
   if (process.platform === 'darwin') {
-    const iconPath = join(__dirname, '../icon.png')
-    if (existsSync(iconPath)) {
+    // ../icon.png when built by the root package; the resources copy when run from the app folder.
+    const iconPath = [join(__dirname, '../icon.png'), join(__dirname, '../../resources/icon.png')].find((p) => existsSync(p))
+    if (iconPath) {
       const icon = nativeImage.createFromPath(iconPath)
       app.dock?.setIcon(icon)
     }

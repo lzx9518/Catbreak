@@ -1,6 +1,7 @@
 import { readFile, writeFile, appendFile, readdir, mkdir, rename } from 'fs/promises'
 import { existsSync } from 'fs'
 import { join } from 'path'
+import { normalizeBarkKey } from './push'
 import type { BreakTask, BreakResult, Flashcard, BreakConfig, TaskCategory, LogEntry } from '../shared/types'
 
 export type { BreakConfig, PushConfig } from '../shared/types'
@@ -239,7 +240,7 @@ export class BreakContent {
     const clean: BreakConfig = {
       thinkSeconds: Math.min(600, Math.max(5, Math.round(Number(config.thinkSeconds) || DEFAULT_CONFIG.thinkSeconds))),
       categories: cleanCategories(config.categories, now),
-      push: { ...DEFAULT_CONFIG.push, ...config.push },
+      push: { ...DEFAULT_CONFIG.push, ...config.push, barkKey: normalizeBarkKey(config.push?.barkKey ?? '') },
       agentAppBundleId: config.agentAppBundleId || DEFAULT_CONFIG.agentAppBundleId
     }
     const cleanCards: Flashcard[] = cards

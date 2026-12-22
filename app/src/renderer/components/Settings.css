@@ -412,3 +412,68 @@ body:has(.settings),
   font-size: 11px;
   color: #b0702c;
 }
+
+.push-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.push-choices label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1.5px solid #e8c9a3;
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.push-choices label.on {
+  border-color: #f4a259;
+  background: #fdf0df;
+}
+
+.push-choices input {
+  accent-color: #f4a259;
+  margin: 0;
+}
+
+.push-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.push-topic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.push-topic code {
+  font-size: 14px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1.5px dashed #e8c9a3;
+  user-select: all;
+}
+
+.push-test {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.push-test .ok {
+  color: #2f8f5b;
+  font-weight: 600;
+}

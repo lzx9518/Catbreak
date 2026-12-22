@@ -1,6 +1,6 @@
 import { type ReactNode, type MouseEvent, useState, useEffect, useRef } from 'react'
 import { useStateTransition } from '../hooks/useStateTransition'
-import { getPackById, type StickerPack } from '../stickers'
+import { getPackById, loadPack, type StickerPack } from '../stickers'
 import type { PetState } from '../../shared/types'
 import './Pet.css'
 
@@ -25,16 +25,15 @@ export function Pet({ state, onPoke }: PetProps): ReactNode {
   useEffect(() => {
     // Load initial pack from main process
     window.electronAPI.getActivePack()
-      .then((packId) => {
-        setPack(getPackById(packId))
-      })
+      .then(loadPack)
+      .then(setPack)
       .catch(() => {
         // Keep default pack on error
       })
 
-    // Listen for pack changes
+    // Listen for pack changes (a new custom image arrives as another 'custom' change, so always reload)
     const cleanup = window.electronAPI.onPackChanged((packId) => {
-      setPack(getPackById(packId))
+      loadPack(packId).then(setPack).catch(() => {})
     })
 
     return cleanup

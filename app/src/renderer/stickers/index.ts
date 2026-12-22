@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
 import type { PetState } from '../../shared/types'
-import { discoverPngPacks } from './pngPacks'
+import { discoverPngPacks, customPack } from './pngPacks'
 import { svgPack } from './svgPack'
-import { catPack } from './catPack'
 
 type StickerPackType = 'svg' | 'png'
 
@@ -25,7 +24,8 @@ export interface PngStickerPack extends StickerPackBase {
 export type StickerPack = SvgStickerPack | PngStickerPack
 
 const pngPacks = discoverPngPacks()
-const PACKS: StickerPack[] = [catPack, ...pngPacks, svgPack]
+// The orange cat comes first: it is the default pet.
+const PACKS: StickerPack[] = [...pngPacks.filter((p) => p.id === 'cat'), ...pngPacks.filter((p) => p.id !== 'cat'), svgPack]
 
 export function getPackById(id: string): StickerPack {
   return PACKS.find((p) => p.id === id) ?? PACKS[0]
@@ -33,4 +33,11 @@ export function getPackById(id: string): StickerPack {
 
 export function getAvailablePacks(): StickerPack[] {
   return PACKS
+}
+
+/** Like getPackById, but 'custom' loads the user's own images from the main process. */
+export async function loadPack(id: string): Promise<StickerPack> {
+  if (id !== 'custom') return getPackById(id)
+  const faces = await window.electronAPI.getCustomPet?.()
+  return faces?.idle ? customPack(faces) : getPackById('cat')
 }

@@ -21,8 +21,8 @@ export function discoverPngPacks(): PngStickerPack[] {
     packs.get(packId)![state as PetState] = module.default
   }
 
-  // A pack needs at least idle / working / done; other states borrow the closest image.
-  const requiredStates: PetState[] = ['idle', 'working', 'done']
+  // A pack needs at least an idle image; other states borrow the closest one.
+  const requiredStates: PetState[] = ['idle']
 
   return Array.from(packs.entries())
     .filter(([, faces]) => requiredStates.every((s) => s in faces))
@@ -35,6 +35,7 @@ export function discoverPngPacks(): PngStickerPack[] {
 }
 
 const PACK_NAMES: Record<string, string> = {
+  cat: '小猫',
   zanbi: '赞比（小兔）',
   bobi: '啵比（小猪）'
 }
@@ -53,6 +54,18 @@ const FALLBACK_STATE: Record<PetState, PetState> = {
 export function fillMissingStates(faces: Partial<Record<PetState, string>>): Record<PetState, string> {
   const states = Object.keys(FALLBACK_STATE) as PetState[]
   return Object.fromEntries(
-    states.map((s) => [s, faces[s] ?? faces[FALLBACK_STATE[s]]!])
+    states.map((s) => [s, faces[s] ?? faces[FALLBACK_STATE[s]] ?? faces.idle!])
   ) as Record<PetState, string>
+}
+
+/** The user's own images: any state they didn't supply borrows the closest one, ending at idle. */
+export function customPack(faces: Partial<Record<PetState, string>>): PngStickerPack {
+  const states = Object.keys(FALLBACK_STATE) as PetState[]
+  const pick = (s: PetState): string => faces[s] ?? faces[FALLBACK_STATE[s]] ?? faces.idle ?? Object.values(faces)[0] ?? ''
+  return {
+    id: 'custom',
+    name: '我的形象',
+    type: 'png',
+    faces: Object.fromEntries(states.map((s) => [s, pick(s)])) as Record<PetState, string>
+  }
 }

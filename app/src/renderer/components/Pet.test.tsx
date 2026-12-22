@@ -55,3 +55,17 @@ describe('Pet poke', () => {
     expect(screen.getByTestId('pet-poke').className).not.toBe(first)
   })
 })
+
+describe('Pet custom image', () => {
+  it('shows the user\'s own image when the custom pack is active', async () => {
+    window.electronAPI = {
+      getActivePack: vi.fn().mockResolvedValue('custom'),
+      getCustomPet: vi.fn().mockResolvedValue({ idle: 'data:image/png;base64,QQ==' }),
+      onPackChanged: vi.fn(() => () => {}),
+      showPackMenu: vi.fn()
+    } as unknown as FullElectronAPI
+    render(<Pet state="thinking" />)
+    const img = await screen.findByRole('img')
+    expect(img.getAttribute('src')).toBe('data:image/png;base64,QQ==')
+  })
+})

@@ -49,6 +49,8 @@ export interface ElectronAPI {
   dragMove: (x: number, y: number) => void
   dragEnd: () => void
   getActivePack: () => Promise<string>
+  /** The user's own pet images (data URLs) by state, or null if they have none. */
+  getCustomPet: () => Promise<Partial<Record<PetState, string>> | null>
   showPackMenu: () => void
   onPackChanged: (callback: PackCallback) => () => void
   getSoundEnabled: () => Promise<boolean>
@@ -164,4 +166,6 @@ export interface BreakAPI {
   testBreak: () => void
   /** Completion log entries from the last `days` days, oldest first. */
   getLog: (days: number) => Promise<LogEntry[]>
+  /** Send a test notification with these (possibly unsaved) settings. */
+  testPush: (push: PushConfig) => Promise<boolean>
 }

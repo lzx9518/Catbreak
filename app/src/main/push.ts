@@ -1,5 +1,12 @@
 import type { PushConfig } from './break-content'
 
+/** Accept a bare Bark key or a pasted Bark link such as https://api.day.app/KEY/title. */
+export function normalizeBarkKey(input: string): string {
+  const trimmed = input.trim()
+  const m = trimmed.match(/api\.day\.app\/([^/?#\s]+)/)
+  return m ? m[1] : trimmed.replace(/^\/+|\/+$/g, '')
+}
+
 /** Send a phone notification through ntfy or Bark. Failures are logged, never thrown. */
 export async function sendPhonePush(
   config: PushConfig,
@@ -18,8 +25,8 @@ export async function sendPhonePush(
       })
       return res.ok
     }
-    if (config.provider === 'bark' && config.barkKey) {
-      const res = await fetchImpl(`https://api.day.app/${encodeURIComponent(config.barkKey)}`, {
+    if (config.provider === 'bark' && normalizeBarkKey(config.barkKey)) {
+      const res = await fetchImpl(`https://api.day.app/${encodeURIComponent(normalizeBarkKey(config.barkKey))}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
         body: JSON.stringify({ title, body, level: 'timeSensitive', group: 'cat-break' })

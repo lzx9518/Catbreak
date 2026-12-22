@@ -9,7 +9,9 @@ import type {
   BreakResult,
   BreakCallback,
   SettingsData,
-  LogEntry
+  LogEntry,
+  PushConfig,
+  PetState
 } from '../shared/types'
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -43,6 +45,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.send('drag-end')
   },
   getActivePack: (): Promise<string> => ipcRenderer.invoke('get-active-pack'),
+  getCustomPet: (): Promise<Partial<Record<PetState, string>> | null> => ipcRenderer.invoke('get-custom-pet'),
   showPackMenu: (): void => {
     ipcRenderer.send('show-pack-menu')
   },
@@ -100,5 +103,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   testBreak: (): void => {
     ipcRenderer.send('break-test')
   },
-  getLog: (days: number): Promise<LogEntry[]> => ipcRenderer.invoke('stats-log', days)
+  getLog: (days: number): Promise<LogEntry[]> => ipcRenderer.invoke('stats-log', days),
+  testPush: (push: PushConfig): Promise<boolean> => ipcRenderer.invoke('push-test', push)
 })

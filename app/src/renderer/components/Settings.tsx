@@ -2,6 +2,7 @@ import { type ReactNode, useState, useEffect } from 'react'
 import type { BreakConfig, Flashcard, TaskCategory } from '../../shared/types'
 import { CategoryEditor } from './CategoryEditor'
 import { StatsView } from './StatsView'
+import { PushSettings } from './PushSettings'
 import './Settings.css'
 
 function formatDue(due: number, now: number): string {
@@ -98,6 +99,8 @@ export function Settings(): ReactNode {
           秒后弹一个任务
         </label>
       </section>
+
+      <PushSettings push={config.push} onChange={(push) => update({ push })} />
 
       <section>
         <h2>任务类型和比例</h2>
