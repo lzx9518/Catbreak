@@ -45,7 +45,8 @@ export interface ElectronAPI {
   onStatusUpdate: (callback: MultiSessionCallback) => () => void
   getUsage: () => Promise<UsageInfo | null>
   onUsageUpdate: (callback: UsageCallback) => () => void
-  dragStart: (x: number, y: number) => void
+  /** petBottom: gap in px between the pet and the window's bottom edge */
+  dragStart: (x: number, y: number, petBottom: number) => void
   dragMove: (x: number, y: number) => void
   dragEnd: () => void
   getActivePack: () => Promise<string>

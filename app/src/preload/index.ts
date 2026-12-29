@@ -35,8 +35,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.removeListener('usage-update', handler)
     }
   },
-  dragStart: (x: number, y: number): void => {
-    ipcRenderer.send('drag-start', { x, y })
+  dragStart: (x: number, y: number, petBottom: number): void => {
+    ipcRenderer.send('drag-start', { x, y, petBottom })
   },
   dragMove: (x: number, y: number): void => {
     ipcRenderer.send('drag-move', { x, y })

@@ -10,6 +10,7 @@ import { startDevCodexWatcher, stopDevCodexWatcher } from './codex-watcher'
 import { createStatusUpdateCoalescer } from './status-update-coalescer'
 import { buildMultiSessionStatus, legacyToMultiSession, normalizeLegacyStatus, type SessionsFileFormat } from './status-state'
 import { getStatusWatchOptions } from './status-watch-options'
+import { keepOnScreen, keepPetOnScreen, type Rect } from './window-bounds'
 import { BreakCoach, type CallbackReason } from './break-coach'
 import { BreakContent } from './break-content'
 import { sendPhonePush } from './push'
@@ -292,18 +293,40 @@ const PET_SIZE = { width: 200, height: 280 }
 const PANEL_SIZE = { width: 300, height: 720 }
 let panelOpen = false
 
-// Grow / shrink the window while keeping its bottom-right corner (where the pet sits) in place.
+// Gap between the pet and the window's bottom edge; the badges below it change it, so each drag reports it.
+let petBottom = 20
+// Where the pet sat before a card opened and pushed it inward, so closing the card can put it back.
+let petHome: { x: number; y: number } | null = null
+
+// Grow / shrink the window around the pet, which sits centered at the bottom.
 function setPanelOpen(open: boolean): void {
   if (!mainWindow || panelOpen === open) return
   panelOpen = open
   const b = mainWindow.getBounds()
   const size = open ? PANEL_SIZE : PET_SIZE
-  const right = b.x + b.width
-  const bottom = b.y + b.height
-  const area = screen.getDisplayMatching(b).workArea
-  const x = Math.max(area.x, right - size.width)
-  const y = Math.max(area.y, bottom - size.height)
-  mainWindow.setBounds({ x, y, width: size.width, height: size.height })
+  const display = screen.getDisplayMatching(b)
+  const around = { x: b.x + (b.width - size.width) / 2, y: b.y + b.height - size.height, ...size }
+  let target: Rect
+  if (open) {
+    // The whole card has to be readable, so here the full window must fit.
+    petHome = { x: b.x, y: b.y }
+    target = keepOnScreen(around, display.workArea)
+  } else {
+    target = keepPetOnScreen(petHome ? { ...petHome, ...size } : around, petBottom, display)
+    petHome = null
+  }
+  mainWindow.setBounds(target)
+  if (dragState) {
+    dragState.winX += target.x - b.x
+    dragState.winY += target.y - b.y
+  }
+}
+
+/** Bring back a pet that ended up past a screen edge (its display was unplugged, say). */
+function movePetOnScreen(): void {
+  if (!mainWindow) return
+  const b = mainWindow.getBounds()
+  mainWindow.setBounds(keepPetOnScreen(b, petBottom, screen.getDisplayMatching(b)))
 }
 
 const breakContent = new BreakContent(STATUS_DIR)
@@ -447,6 +470,8 @@ function createWindow(): void {
     skipTaskbar: true,
     hasShadow: false,
     resizable: false,
+    // Lets the transparent top of the window slide under the menu bar when the pet is up there.
+    enableLargerThanScreen: true,
     // A macOS panel can float above other apps' fullscreen spaces without stealing focus.
     ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
     webPreferences: {
@@ -619,8 +644,9 @@ ipcMain.handle('get-usage', async () => {
 // Programmatic drag state
 let dragState: { startX: number; startY: number; winX: number; winY: number } | null = null
 
-ipcMain.on('drag-start', (_event, { x, y }: { x: number; y: number }) => {
+ipcMain.on('drag-start', (_event, { x, y, petBottom: gap }: { x: number; y: number; petBottom: number }) => {
   if (!mainWindow) return
+  petBottom = gap
   const [winX, winY] = mainWindow.getPosition()
   dragState = { startX: x, startY: y, winX, winY }
 })
@@ -629,7 +655,13 @@ ipcMain.on('drag-move', (_event, { x, y }: { x: number; y: number }) => {
   if (!mainWindow || !dragState) return
   const newX = dragState.winX + (x - dragState.startX)
   const newY = dragState.winY + (y - dragState.startY)
-  mainWindow.setPosition(newX, newY)
+  // Follow the pointer's display, so the pet can still be dragged to another screen.
+  const [width, height] = mainWindow.getSize()
+  const display = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) })
+  const target = keepPetOnScreen({ x: newX, y: newY, width, height }, petBottom, display)
+  // A real drag (not a click's jitter) picks a new spot, so closing the card should not undo it.
+  if (Math.abs(x - dragState.startX) > 4 || Math.abs(y - dragState.startY) > 4) petHome = null
+  mainWindow.setPosition(target.x, target.y)
 })
 
 ipcMain.on('drag-end', () => {
@@ -731,6 +763,7 @@ if (!gotSingleInstanceLock) {
   app.on('second-instance', () => {
     if (hiddenByUser) setHiddenByUser(false)
     stopReading()
+    movePetOnScreen()
     if (mainWindow && !mainWindow.isVisible()) mainWindow.showInactive()
   })
 }
