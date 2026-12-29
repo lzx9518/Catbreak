@@ -3,44 +3,47 @@
 /**
  * Codex Watcher for Cat Break
  *
- * Long-lived process that tails Codex session files and writes
- * pet status updates to ~/.cat-break/status.json.
- *
- * Launched automatically by `cat-break` when ~/.codex/ exists.
+ * Long-lived process that follows Codex session files and writes pet status updates to
+ * ~/.cat-break. Started and stopped by the desktop app when ~/.codex/ exists.
  */
 
-import { existsSync } from 'fs'
-import { watch } from 'chokidar'
-import { writeStatus, writeSessionStatus, writeUsage, removeSession, sessionIdFromPath } from '../lib/status-writer'
-import { findLatestSession, CODEX_HOME, SESSIONS_DIR } from './session-finder'
-import { watchSession, watchForFirstSession, WINDOWS_POLL_INTERVAL_MS } from './session-watcher'
+import { writeStatus, writeSessionStatus, writeUsage, sessionIdFromPath } from '../lib/status-writer'
+import { watchSessions } from './session-watcher'
 import { mapCodexEvent, extractUsageFromEntry, extractRateLimitsFromEntry } from './event-mapper'
 import type { CodexRolloutEntry } from './types'
-import type { TokenUsage } from '../shared/types'
-import type { SessionWatcher } from './session-watcher'
+import type { PetState, TokenUsage } from '../shared/types'
 
 const debug = !!process.env.COMPANION_DEBUG
-let watcher: SessionWatcher | null = null
+
+/**
+ * A command that asks for extra permission may already be allowed by a saved rule, and the
+ * session file doesn't say which. Only when it hasn't returned after this long is the user
+ * most likely being asked, so only then report "waiting".
+ */
+export const APPROVAL_GRACE_MS = 10_000
 
 export function createEventHandler(): (entry: CodexRolloutEntry, sessionFile: string) => void {
   const usageBySession = new Map<string, TokenUsage>()
+  const approvalTimers = new Map<string, NodeJS.Timeout>()
+
+  function write(sessionId: string, status: PetState, action: string): void {
+    const usage = usageBySession.get(sessionId)
+    if (debug) console.error(`[watcher] ${sessionId} -> ${status}: ${action}`)
+    writeSessionStatus(sessionId, 'codex', status, action, usage).catch((err) => {
+      console.error(`[watcher] writeSessionStatus failed:`, err)
+    })
+    // Also write legacy status.json for backward compat
+    writeStatus(status, action, usage ?? null).catch((err) => {
+      console.error(`[watcher] writeStatus failed:`, err)
+    })
+  }
 
   return function handleEvent(entry: CodexRolloutEntry, sessionFile: string): void {
     const sessionId = sessionIdFromPath(sessionFile)
 
-    if (debug) {
-      const subtype = entry.type === 'event_msg' || entry.type === 'response_item'
-        ? ` (${(entry as { payload?: { type?: string } }).payload?.type})`
-        : ''
-      console.error(`[watcher] event: ${entry.type}${subtype} (session=${sessionId})`)
-    }
-
     // A new session starts with session_meta; clear usage for this session.
-    if (entry.type === 'session_meta') {
-      usageBySession.delete(sessionId)
-    }
+    if (entry.type === 'session_meta') usageBySession.delete(sessionId)
 
-    // Track usage from token_count events
     const usage = extractUsageFromEntry(entry)
     if (usage) usageBySession.set(sessionId, usage)
 
@@ -52,99 +55,44 @@ export function createEventHandler(): (entry: CodexRolloutEntry, sessionFile: st
       })
     }
 
-    // Map to pet state
     const update = mapCodexEvent(entry)
     if (!update) return
 
-    const sessionUsage = update.usage ?? usageBySession.get(sessionId)
+    clearTimeout(approvalTimers.get(sessionId))
+    approvalTimers.delete(sessionId)
 
-    if (debug) console.error(`[watcher] -> ${update.status}: ${update.action}`)
-
-    // Write to sessions.json for multi-session support
-    writeSessionStatus(sessionId, 'codex', update.status, update.action, sessionUsage)
-      .catch((err) => {
-        console.error(`[watcher] writeSessionStatus failed:`, err)
-      })
-
-    // Also write legacy status.json for backward compat
-    writeStatus(update.status, update.action, sessionUsage ?? null)
-      .catch((err) => {
-        console.error(`[watcher] writeStatus failed:`, err)
-      })
-
-    // Clean up session on task_complete
-    if (entry.type === 'event_msg' && (entry.payload as { type?: string }).type === 'task_complete') {
-      usageBySession.delete(sessionId)
-      removeSession(sessionId).catch((err) => {
-        console.error(`[watcher] removeSession failed:`, err)
-      })
+    if (update.status === 'waiting') {
+      write(sessionId, 'working', '在跑命令…')
+      approvalTimers.set(sessionId, setTimeout(() => {
+        approvalTimers.delete(sessionId)
+        write(sessionId, 'waiting', update.action)
+      }, APPROVAL_GRACE_MS))
+      return
     }
+
+    // A finished session stays in sessions.json as "done", like Claude Code's: removing it
+    // right away would hide the ending from the app, which is what calls the user back.
+    write(sessionId, update.status, update.action)
   }
 }
 
-const handleEvent = createEventHandler()
-
-async function startSessionWatching(): Promise<void> {
-  const sessionFile = await findLatestSession()
-
-  if (sessionFile) {
-    if (debug) console.error(`[watcher] watching session: ${sessionFile}`)
-    watcher = await watchSession(sessionFile, handleEvent)
-  } else {
-    if (debug) console.error('[watcher] no session found, waiting for first session...')
-    watcher = await watchForFirstSession(handleEvent)
-  }
-}
-
-async function start(): Promise<void> {
-  if (debug) console.error(`[watcher] starting, platform=${process.platform}, CODEX_HOME=${CODEX_HOME}, SESSIONS_DIR=${SESSIONS_DIR}`)
-
-  if (existsSync(SESSIONS_DIR)) {
-    if (debug) console.error('[watcher] sessions dir exists')
-    await startSessionWatching()
-    return
-  }
-
-  // Sessions directory doesn't exist yet - watch for it to appear
-  if (!existsSync(CODEX_HOME)) {
-    if (debug) console.error('[watcher] no ~/.codex, exiting')
+async function main(): Promise<void> {
+  const watcher = await watchSessions(createEventHandler())
+  const stop = (): void => {
+    watcher.close()
     process.exit(0)
   }
+  process.on('SIGTERM', stop)
+  process.on('SIGINT', stop)
 
-  const dirWatcher = watch(CODEX_HOME, {
-    persistent: true,
-    depth: 0,
-    ignoreInitial: true,
-    ...(process.platform === 'win32' ? { usePolling: true, interval: WINDOWS_POLL_INTERVAL_MS } : {})
-  })
-  if (debug) console.error(`[watcher] waiting for sessions dir to appear under ${CODEX_HOME}`)
-  dirWatcher.on('addDir', async (dirPath: string) => {
-    if (debug) console.error(`[watcher] directory added: ${dirPath}`)
-    if (dirPath === SESSIONS_DIR) {
-      await dirWatcher.close()
-      await startSessionWatching()
-    }
-  })
-
-  // Re-check after watcher is set up to close the race window
-  if (existsSync(SESSIONS_DIR)) {
-    await dirWatcher.close()
-    await startSessionWatching()
-  }
+  // Don't outlive the app if it crashes or is force-quit.
+  const parent = process.ppid
+  setInterval(() => { if (process.ppid !== parent) stop() }, 5_000)
 }
 
-async function shutdown(): Promise<void> {
-  if (watcher) {
-    await watcher.close()
-    watcher = null
-  }
-  process.exit(0)
+if (typeof require !== 'undefined' && require.main === module) {
+  main().catch((err) => {
+    console.error('Codex watcher error:', err)
+    process.exit(1)
+  })
 }
-
-process.on('SIGTERM', () => { shutdown().catch(() => process.exit(1)) })
-process.on('SIGINT', () => { shutdown().catch(() => process.exit(1)) })
-
-start().catch((err) => {
-  console.error('Codex watcher error:', err)
-  process.exit(1)
-})

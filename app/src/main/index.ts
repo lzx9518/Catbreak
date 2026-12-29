@@ -6,13 +6,16 @@ import { readFile, mkdir, writeFile } from 'fs/promises'
 import { existsSync, appendFileSync, mkdirSync } from 'fs'
 import { homedir } from 'os'
 import type { Status, MultiSessionStatus, UsageInfo, SessionSource, BreakTask, BreakResult, BreakCallback, SettingsData, PushConfig } from '../shared/types'
-import { startDevCodexWatcher, stopDevCodexWatcher } from './codex-watcher'
+import { startCodexWatcher, stopCodexWatcher } from './codex-watcher'
 import { createStatusUpdateCoalescer } from './status-update-coalescer'
 import { buildMultiSessionStatus, legacyToMultiSession, normalizeLegacyStatus, type SessionsFileFormat } from './status-state'
 import { getStatusWatchOptions } from './status-watch-options'
+import { keepOnScreen, keepPetOnScreen, type Rect } from './window-bounds'
 import { BreakCoach, type CallbackReason } from './break-coach'
+import { InterruptReader } from './interrupts'
 import { BreakContent } from './break-content'
 import { sendPhonePush } from './push'
+import { callbackText } from '../shared/callback-text'
 import { isHookConfigured, removeHooks, setupHooks } from './hooks-setup'
 import { hasCustomPet, importCustomPet, readCustomPet, IMAGE_EXTENSIONS } from './custom-pet'
 
@@ -292,18 +295,40 @@ const PET_SIZE = { width: 200, height: 280 }
 const PANEL_SIZE = { width: 300, height: 720 }
 let panelOpen = false
 
-// Grow / shrink the window while keeping its bottom-right corner (where the pet sits) in place.
+// Gap between the pet and the window's bottom edge; the badges below it change it, so each drag reports it.
+let petBottom = 20
+// Where the pet sat before a card opened and pushed it inward, so closing the card can put it back.
+let petHome: { x: number; y: number } | null = null
+
+// Grow / shrink the window around the pet, which sits centered at the bottom.
 function setPanelOpen(open: boolean): void {
   if (!mainWindow || panelOpen === open) return
   panelOpen = open
   const b = mainWindow.getBounds()
   const size = open ? PANEL_SIZE : PET_SIZE
-  const right = b.x + b.width
-  const bottom = b.y + b.height
-  const area = screen.getDisplayMatching(b).workArea
-  const x = Math.max(area.x, right - size.width)
-  const y = Math.max(area.y, bottom - size.height)
-  mainWindow.setBounds({ x, y, width: size.width, height: size.height })
+  const display = screen.getDisplayMatching(b)
+  const around = { x: b.x + (b.width - size.width) / 2, y: b.y + b.height - size.height, ...size }
+  let target: Rect
+  if (open) {
+    // The whole card has to be readable, so here the full window must fit.
+    petHome = { x: b.x, y: b.y }
+    target = keepOnScreen(around, display.workArea)
+  } else {
+    target = keepPetOnScreen(petHome ? { ...petHome, ...size } : around, petBottom, display)
+    petHome = null
+  }
+  mainWindow.setBounds(target)
+  if (dragState) {
+    dragState.winX += target.x - b.x
+    dragState.winY += target.y - b.y
+  }
+}
+
+/** Bring back a pet that ended up past a screen edge (its display was unplugged, say). */
+function movePetOnScreen(): void {
+  if (!mainWindow) return
+  const b = mainWindow.getBounds()
+  mainWindow.setBounds(keepPetOnScreen(b, petBottom, screen.getDisplayMatching(b)))
 }
 
 const breakContent = new BreakContent(STATUS_DIR)
@@ -313,8 +338,8 @@ const coach = new BreakCoach(breakContent.config.thinkSeconds * 1000, {
   onOffer: () => {
     offerBreak().catch((err) => console.error('[break] offer failed:', err))
   },
-  onCallback: (reason, busyMs) => {
-    callBack(reason, busyMs).catch((err) => console.error('[break] callback failed:', err))
+  onCallback: (reason, busyMs, source) => {
+    callBack(reason, busyMs, source).catch((err) => console.error('[break] callback failed:', err))
   }
 })
 
@@ -390,15 +415,9 @@ async function offerBreak(manual = false): Promise<void> {
   debugSnapshot('offer')
 }
 
-const CALLBACK_TEXT: Record<CallbackReason, string> = {
-  done: 'AI 做完啦，回来看看吧',
-  waiting: 'AI 在等你确认，快回来',
-  error: 'AI 遇到问题了，回来看看'
-}
-
-async function callBack(reason: CallbackReason, busyMs: number): Promise<void> {
-  const text = CALLBACK_TEXT[reason]
-  const info: BreakCallback = { reason, busySeconds: Math.round(busyMs / 1000) }
+async function callBack(reason: CallbackReason, busyMs: number, source: SessionSource): Promise<void> {
+  const text = callbackText(reason, source)
+  const info: BreakCallback = { reason, busySeconds: Math.round(busyMs / 1000), source }
   if (debug) console.log(`[break] callback ${reason} after ${info.busySeconds}s`)
   stopReading()
   if (mainWindow) {
@@ -424,13 +443,56 @@ function debugSnapshot(name: string): void {
   }, 900)
 }
 
+const interruptReader = new InterruptReader()
+let feeding = false
+let feedAgain = false
+
+// One at a time, so an older read can never be applied after a newer one.
 async function feedCoach(): Promise<void> {
-  try {
-    const parsed = JSON.parse(await readFile(SESSIONS_FILE, 'utf-8')) as SessionsFileFormat
-    coach.update(parsed)
-  } catch {
-    // sessions.json missing or mid-write; the next change event will retry
+  if (feeding) {
+    feedAgain = true
+    return
   }
+  feeding = true
+  try {
+    do {
+      feedAgain = false
+      try {
+        const parsed = JSON.parse(await readFile(SESSIONS_FILE, 'utf-8')) as SessionsFileFormat
+        coach.update(parsed, Date.now(), await interruptReader.read(parsed))
+      } catch {
+        // sessions.json missing or mid-write; the next feed will retry
+      }
+    } while (feedAgain)
+  } finally {
+    feeding = false
+  }
+}
+
+const PET_RELOAD_WINDOW_MS = 60_000
+const PET_MAX_RELOADS = 3
+let petReloads: number[] = []
+
+function loadPetPage(win: BrowserWindow): void {
+  const loading = process.env.NODE_ENV === 'development'
+    ? win.loadURL('http://localhost:5173')
+    : win.loadFile(join(__dirname, '../renderer/index.html'))
+  loading.catch((err) => logToFile(`pet page failed to load: ${err}`))
+}
+
+/** Reload a pet whose renderer died. The new page starts without a card, so reset the panel too. */
+function revivePet(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  callbackShowing = false
+  setPanelOpen(false)
+  loadPetPage(mainWindow)
+  refreshPetVisibility()
+}
+
+function petRendererIsGone(): boolean {
+  if (!mainWindow) return false
+  const contents = mainWindow.webContents
+  return contents.isCrashed() || contents.getOSProcessId() === 0
 }
 
 function createWindow(): void {
@@ -447,6 +509,8 @@ function createWindow(): void {
     skipTaskbar: true,
     hasShadow: false,
     resizable: false,
+    // Lets the transparent top of the window slide under the menu bar when the pet is up there.
+    enableLargerThanScreen: true,
     // A macOS panel can float above other apps' fullscreen spaces without stealing focus.
     ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
     webPreferences: {
@@ -463,12 +527,21 @@ function createWindow(): void {
   // Allow clicking through transparent areas
   mainWindow.setIgnoreMouseEvents(false)
 
-  // Load the renderer
-  if (process.env.NODE_ENV === 'development') {
-    mainWindow.loadURL('http://localhost:5173')
-  } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  loadPetPage(mainWindow)
+
+  // Without its renderer the transparent window is invisible, so bring the page back.
+  // Give up after a few quick crashes; opening the app again still retries.
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    const now = Date.now()
+    petReloads = petReloads.filter((t) => now - t < PET_RELOAD_WINDOW_MS)
+    const retry = petReloads.length < PET_MAX_RELOADS
+    logToFile(`pet renderer gone: ${details.reason} (exit ${details.exitCode}), ${retry ? 'reloading' : 'giving up'}`)
+    if (!retry) return
+    petReloads.push(now)
+    setTimeout(() => {
+      if (petRendererIsGone()) revivePet()
+    }, 500)
+  })
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -516,6 +589,8 @@ function openSettingsWindow(tab: 'settings' | 'stats' = 'settings'): void {
       }, 800)
     })
   }
+  // A dead settings page is just blank; close it so the menu opens a fresh one.
+  settingsWindow.webContents.on('render-process-gone', () => settingsWindow?.destroy())
   settingsWindow.on('closed', () => {
     settingsWindow = null
   })
@@ -619,8 +694,9 @@ ipcMain.handle('get-usage', async () => {
 // Programmatic drag state
 let dragState: { startX: number; startY: number; winX: number; winY: number } | null = null
 
-ipcMain.on('drag-start', (_event, { x, y }: { x: number; y: number }) => {
+ipcMain.on('drag-start', (_event, { x, y, petBottom: gap }: { x: number; y: number; petBottom: number }) => {
   if (!mainWindow) return
+  petBottom = gap
   const [winX, winY] = mainWindow.getPosition()
   dragState = { startX: x, startY: y, winX, winY }
 })
@@ -629,7 +705,13 @@ ipcMain.on('drag-move', (_event, { x, y }: { x: number; y: number }) => {
   if (!mainWindow || !dragState) return
   const newX = dragState.winX + (x - dragState.startX)
   const newY = dragState.winY + (y - dragState.startY)
-  mainWindow.setPosition(newX, newY)
+  // Follow the pointer's display, so the pet can still be dragged to another screen.
+  const [width, height] = mainWindow.getSize()
+  const display = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) })
+  const target = keepPetOnScreen({ x: newX, y: newY, width, height }, petBottom, display)
+  // A real drag (not a click's jitter) picks a new spot, so closing the card should not undo it.
+  if (Math.abs(x - dragState.startX) > 4 || Math.abs(y - dragState.startY) > 4) petHome = null
+  mainWindow.setPosition(target.x, target.y)
 })
 
 ipcMain.on('drag-end', () => {
@@ -717,8 +799,9 @@ ipcMain.on('break-test', () => {
   offerBreak().catch((err) => console.error('[break] test offer failed:', err))
 })
 
-ipcMain.on('break-back-to-agent', () => {
-  execFile('open', ['-b', breakContent.config.agentAppBundleId], (err) => {
+ipcMain.on('break-back-to-agent', (_event, source: SessionSource) => {
+  const { agentAppBundleId, codexAppBundleId } = breakContent.config
+  execFile('open', ['-b', source === 'codex' ? codexAppBundleId : agentAppBundleId], (err) => {
     if (err) console.error('[break] could not open agent app:', err.message)
   })
 })
@@ -731,7 +814,13 @@ if (!gotSingleInstanceLock) {
   app.on('second-instance', () => {
     if (hiddenByUser) setHiddenByUser(false)
     stopReading()
-    if (mainWindow && !mainWindow.isVisible()) mainWindow.showInactive()
+    if (!mainWindow) {
+      if (app.isReady()) createWindow()
+      return
+    }
+    if (petRendererIsGone()) revivePet()
+    movePetOnScreen()
+    if (!mainWindow.isVisible()) mainWindow.showInactive()
   })
 }
 
@@ -804,7 +893,7 @@ app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return
   app.setName('小猫课间')
   await ensureStatusDir()
-  startDevCodexWatcher()
+  startCodexWatcher()
   await loadSettings()
   await breakContent.init()
   coach.setThinkMs(breakContent.config.thinkSeconds * 1000)
@@ -824,7 +913,8 @@ app.whenReady().then(async () => {
   importCards()
   watch(breakContent.inboxDir, { ...getStatusWatchOptions(), depth: 0, ignoreInitial: true, awaitWriteFinish: { stabilityThreshold: 500 } })
     .on('add', (path: string) => { if (path.endsWith('.json')) importCards() })
-  setInterval(() => coach.tick(), 1000)
+  // Not only on file changes: stopping the agent changes nothing in sessions.json.
+  setInterval(() => { void feedCoach() }, 1000)
   if (debug) {
     setInterval(() => {
       if (mainWindow && existsSync(join(STATUS_DIR, 'snap-now'))) debugSnapshot('now')
@@ -868,5 +958,5 @@ app.on('activate', () => {
 app.on('before-quit', () => {
   statusUpdateCoalescer.cancel()
   usageUpdateCoalescer.cancel()
-  stopDevCodexWatcher()
+  stopCodexWatcher()
 })

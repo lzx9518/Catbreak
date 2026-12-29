@@ -8,6 +8,7 @@ import type {
   BreakTask,
   BreakResult,
   BreakCallback,
+  SessionSource,
   SettingsData,
   LogEntry,
   PushConfig,
@@ -35,8 +36,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.removeListener('usage-update', handler)
     }
   },
-  dragStart: (x: number, y: number): void => {
-    ipcRenderer.send('drag-start', { x, y })
+  dragStart: (x: number, y: number, petBottom: number): void => {
+    ipcRenderer.send('drag-start', { x, y, petBottom })
   },
   dragMove: (x: number, y: number): void => {
     ipcRenderer.send('drag-move', { x, y })
@@ -95,8 +96,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openTaskTarget: (task: BreakTask): void => {
     ipcRenderer.send('break-open-task', task)
   },
-  backToAgent: (): void => {
-    ipcRenderer.send('break-back-to-agent')
+  backToAgent: (source: SessionSource): void => {
+    ipcRenderer.send('break-back-to-agent', source)
   },
   getSettings: (): Promise<SettingsData> => ipcRenderer.invoke('settings-get'),
   saveSettings: (data: SettingsData): Promise<void> => ipcRenderer.invoke('settings-save', data),

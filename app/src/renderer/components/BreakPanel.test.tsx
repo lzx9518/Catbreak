@@ -67,14 +67,14 @@ describe('BreakPanel', () => {
   })
 
   it('calls the user back and asks about the open task once', () => {
-    const { onFinish, onClose } = renderPanel({ callback: { reason: 'done', busySeconds: 42 } })
+    const { onFinish, onClose } = renderPanel({ callback: { reason: 'done', busySeconds: 42, source: 'claude-code' } })
     expect(screen.getByText('AI 做完啦，回来看看吧')).toBeTruthy()
     expect(screen.getByText('这次思考了 42 秒')).toBeTruthy()
     fireEvent.click(screen.getByText('完成了'))
     expect(onFinish).toHaveBeenCalledWith('done')
     expect(screen.queryByText('完成了')).toBeNull()
     fireEvent.click(screen.getByText('回去看看'))
-    expect(window.electronAPI.backToAgent).toHaveBeenCalled()
+    expect(window.electronAPI.backToAgent).toHaveBeenCalledWith('claude-code')
     expect(onClose).toHaveBeenCalled()
   })
 

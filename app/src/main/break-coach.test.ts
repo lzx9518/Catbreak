@@ -47,11 +47,11 @@ describe('BreakCoach', () => {
     const { coach, onCallback } = setup()
     coach.update(file({ a: { status: 'thinking', lastActivity: 0 } }), 0)
     coach.update(file({ a: { status: 'waiting', lastActivity: 30_000 } }), 30_000)
-    expect(onCallback).toHaveBeenLastCalledWith('waiting', 30_000)
+    expect(onCallback).toHaveBeenLastCalledWith('waiting', 30_000, 'claude-code')
 
     coach.update(file({ a: { status: 'working', lastActivity: 40_000 } }), 40_000)
     coach.update(file({ a: { status: 'done', lastActivity: 70_000 } }), 70_000)
-    expect(onCallback).toHaveBeenLastCalledWith('done', 30_000)
+    expect(onCallback).toHaveBeenLastCalledWith('done', 30_000, 'claude-code')
     expect(onCallback).toHaveBeenCalledTimes(2)
   })
 
@@ -65,21 +65,64 @@ describe('BreakCoach', () => {
     expect(onOffer).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps the streak while another session is still busy', () => {
+  it('gives each session its own offer', () => {
     const { coach, onOffer, onCallback } = setup()
     coach.update(file({ a: { status: 'thinking', lastActivity: 0 } }), 0)
-    coach.update(file({
-      a: { status: 'thinking', lastActivity: 0 },
-      b: { status: 'working', lastActivity: 10_000 }
-    }), 10_000)
+    const both = { a: { status: 'thinking', lastActivity: 0 }, b: { status: 'working', lastActivity: 10_000 } }
+    coach.update(file(both), 10_000)
     coach.tick(20_000)
-    coach.update(file({
-      a: { status: 'done', lastActivity: 25_000 },
-      b: { status: 'working', lastActivity: 10_000 }
-    }), 25_000)
-    expect(onCallback).toHaveBeenCalledWith('done', 25_000)
-    coach.tick(50_000)
     expect(onOffer).toHaveBeenCalledTimes(1)
+    coach.update(file({ ...both, a: { status: 'done', lastActivity: 25_000 } }), 25_000)
+    expect(onCallback).toHaveBeenCalledWith('done', 25_000, 'claude-code')
+    coach.tick(30_000)
+    coach.tick(50_000)
+    expect(onOffer).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers once when several sessions are due together', () => {
+    const { coach, onOffer } = setup()
+    coach.update(file({ a: { status: 'thinking', lastActivity: 0 }, b: { status: 'thinking', lastActivity: 0 } }), 0)
+    coach.tick(20_000)
+    coach.tick(40_000)
+    expect(onOffer).toHaveBeenCalledTimes(1)
+  })
+
+  it('ends the turn without a callback when the user stops the agent', () => {
+    const { coach, onOffer, onCallback } = setup()
+    const busy = file({ a: { status: 'thinking', lastActivity: 0 } })
+    coach.update(busy, 0)
+    coach.update(busy, 16_000, new Map([['a', { at: 15_000, stopped: true }]]))
+    expect(coach.isBusy()).toBe(false)
+    coach.tick(60_000)
+    expect(onOffer).not.toHaveBeenCalled()
+    expect(onCallback).not.toHaveBeenCalled()
+  })
+
+  it('starts a new turn when the user stops the agent and asks again right away', () => {
+    const { coach, onOffer } = setup()
+    const busy = file({ a: { status: 'thinking', lastActivity: 0 } })
+    const askedAgain = new Map([['a', { at: 30_000, stopped: false }]])
+    coach.update(busy, 0)
+    coach.tick(20_000)
+    coach.update(busy, 31_000, askedAgain)
+    coach.update(busy, 50_000, askedAgain)
+    expect(onOffer).toHaveBeenCalledTimes(1)
+    coach.update(busy, 51_000, askedAgain)
+    coach.update(busy, 90_000, askedAgain)
+    expect(onOffer).toHaveBeenCalledTimes(2)
+  })
+
+  it('says which agent is calling, and stays quiet when the user stopped it', () => {
+    const { coach, onCallback } = setup()
+    const codex = (status: string, at: number): SessionsFileFormat => ({
+      sessions: { c: { sessionId: 'c', source: 'codex', status, action: '', timestamp: 0, lastActivity: at } }
+    })
+    coach.update(codex('working', 0), 0)
+    coach.update(codex('idle', 30_000), 30_000)
+    expect(onCallback).not.toHaveBeenCalled()
+    coach.update(codex('working', 40_000), 40_000)
+    coach.update(codex('done', 70_000), 70_000)
+    expect(onCallback).toHaveBeenCalledWith('done', 30_000, 'codex')
   })
 
   it('treats long-silent sessions as gone', () => {

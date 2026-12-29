@@ -66,7 +66,8 @@ export function Pet({ state, onPoke }: PetProps): ReactNode {
     const startX = e.screenX
     const startY = e.screenY
     let dragged = false
-    window.electronAPI.dragStart(e.screenX, e.screenY)
+    const petBottom = Math.round(window.innerHeight - e.currentTarget.getBoundingClientRect().bottom)
+    window.electronAPI.dragStart(e.screenX, e.screenY, petBottom)
 
     const handleMouseMove = (e: globalThis.MouseEvent): void => {
       if (Math.abs(e.screenX - startX) > CLICK_SLOP_PX || Math.abs(e.screenY - startY) > CLICK_SLOP_PX) dragged = true

@@ -1,5 +1,6 @@
 import { type ReactNode, useState, useEffect } from 'react'
 import type { BreakTask, BreakResult, BreakCallback } from '../../shared/types'
+import { callbackText } from '../../shared/callback-text'
 import './BreakPanel.css'
 
 interface BreakPanelProps {
@@ -10,12 +11,6 @@ interface BreakPanelProps {
   /** "再来一张": resolves false when nothing of this type is left. */
   onMore?: () => Promise<boolean>
   onClose: () => void
-}
-
-const CALLBACK_TEXT: Record<BreakCallback['reason'], string> = {
-  done: 'AI 做完啦，回来看看吧',
-  waiting: 'AI 在等你确认，快回来',
-  error: 'AI 遇到问题了，回来看看'
 }
 
 export function BreakPanel({ task, callback, onFinish, onNext, onMore, onClose }: BreakPanelProps): ReactNode {
@@ -55,7 +50,7 @@ export function BreakPanel({ task, callback, onFinish, onNext, onMore, onClose }
     return (
       <div className="break-panel callback">
         <div className="callback-emoji">🐾</div>
-        <div className="callback-title">{CALLBACK_TEXT[callback.reason]}</div>
+        <div className="callback-title">{callbackText(callback.reason, callback.source)}</div>
         <div className="callback-sub">这次思考了 {callback.busySeconds} 秒</div>
         {task && !answered && (
           <div className="callback-pending">
@@ -68,7 +63,7 @@ export function BreakPanel({ task, callback, onFinish, onNext, onMore, onClose }
         )}
         {celebrate !== null && <div className="callback-sub">今天已完成 {celebrate} 次 🎉</div>}
         <div className="row">
-          <button className="btn primary" onClick={() => { window.electronAPI.backToAgent(); onClose() }}>回去看看</button>
+          <button className="btn primary" onClick={() => { window.electronAPI.backToAgent(callback.source); onClose() }}>回去看看</button>
           <button className="btn" onClick={onClose}>知道了</button>
         </div>
       </div>

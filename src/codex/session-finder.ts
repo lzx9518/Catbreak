@@ -1,78 +1,41 @@
 /**
- * Finds the latest active Codex session file.
+ * Finds Codex session files.
  *
- * Codex writes session data to ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl.
- * This module scans that directory tree for the most recently modified file.
+ * Codex (CLI and desktop app) writes each thread to
+ * ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl and keeps appending to that file when an
+ * old thread is resumed, so every file matters, not just today's.
  */
 
-import { readdir, stat } from 'fs/promises'
-import { existsSync } from 'fs'
+import { readdir } from 'fs/promises'
 import { join } from 'path'
 import { homedir } from 'os'
 
 export const CODEX_HOME = join(homedir(), '.codex')
 export const SESSIONS_DIR = join(CODEX_HOME, 'sessions')
-const debug = !!process.env.COMPANION_DEBUG
 
-/**
- * Find the latest Codex session file by walking the date-based directory tree.
- * Returns the path to the most recently modified rollout JSONL file, or null.
- */
-export async function findLatestSession(): Promise<string | null> {
-  if (!existsSync(SESSIONS_DIR)) {
-    if (debug) console.error(`[session-finder] sessions dir missing: ${SESSIONS_DIR}`)
-    return null
-  }
-
+async function numericDirs(dir: string): Promise<string[]> {
   try {
-    // Walk year/month/day directories in reverse order to find newest first
-    const years = await readdir(SESSIONS_DIR)
-    const sortedYears = years.filter(isNumericDir).sort().reverse()
-    let latestFile: string | null = null
-    let latestMtime = 0
-
-    for (const year of sortedYears) {
-      const yearDir = join(SESSIONS_DIR, year)
-      const months = await readdir(yearDir)
-      const sortedMonths = months.filter(isNumericDir).sort().reverse()
-
-      for (const month of sortedMonths) {
-        const monthDir = join(yearDir, month)
-        const days = await readdir(monthDir)
-        const sortedDays = days.filter(isNumericDir).sort().reverse()
-
-        for (const day of sortedDays) {
-          const dayDir = join(monthDir, day)
-          const files = await readdir(dayDir)
-          const rollouts = files.filter(f => f.startsWith('rollout-') && f.endsWith('.jsonl'))
-
-          if (rollouts.length === 0) continue
-
-          for (const file of rollouts) {
-            const filePath = join(dayDir, file)
-            const fileStat = await stat(filePath)
-            if (fileStat.mtimeMs > latestMtime) {
-              latestMtime = fileStat.mtimeMs
-              latestFile = filePath
-            }
-          }
-        }
-      }
-    }
-
-    if (latestFile) {
-      if (debug) console.error(`[session-finder] latest session file: ${latestFile} (${latestMtime})`)
-      return latestFile
-    }
-
-    if (debug) console.error('[session-finder] no rollout files found')
-    return null
+    return (await readdir(dir)).filter((name) => /^\d+$/.test(name)).map((name) => join(dir, name))
   } catch {
-    if (debug) console.error('[session-finder] failed to scan sessions dir')
-    return null
+    return []
   }
 }
 
-function isNumericDir(name: string): boolean {
-  return /^\d+$/.test(name)
+/** All rollout files under the sessions directory. Empty when it doesn't exist (yet). */
+export async function listSessionFiles(root: string = SESSIONS_DIR): Promise<string[]> {
+  const found: string[] = []
+  for (const year of await numericDirs(root)) {
+    for (const month of await numericDirs(year)) {
+      for (const day of await numericDirs(month)) {
+        try {
+          for (const file of await readdir(day)) {
+            if (file.startsWith('rollout-') && file.endsWith('.jsonl')) found.push(join(day, file))
+          }
+        } catch {
+          // Directory vanished mid-scan
+        }
+      }
+    }
+  }
+  return found
 }

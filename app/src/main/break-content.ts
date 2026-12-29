@@ -43,7 +43,8 @@ export const DEFAULT_CONFIG: BreakConfig = {
   thinkSeconds: 20,
   categories: DEFAULT_CATEGORIES,
   push: { provider: 'none', ntfyTopic: '', ntfyServer: 'https://ntfy.sh', barkKey: '' },
-  agentAppBundleId: 'com.anthropic.claudefordesktop'
+  agentAppBundleId: 'com.anthropic.claudefordesktop',
+  codexAppBundleId: 'com.openai.codex'
 }
 
 /** The config format before task types were editable. */
@@ -217,7 +218,8 @@ export class BreakContent {
         thinkSeconds: parsed.thinkSeconds ?? DEFAULT_CONFIG.thinkSeconds,
         categories,
         push: { ...DEFAULT_CONFIG.push, ...parsed.push },
-        agentAppBundleId: parsed.agentAppBundleId ?? DEFAULT_CONFIG.agentAppBundleId
+        agentAppBundleId: parsed.agentAppBundleId ?? DEFAULT_CONFIG.agentAppBundleId,
+        codexAppBundleId: parsed.codexAppBundleId ?? DEFAULT_CONFIG.codexAppBundleId
       }
       if (legacy) await writeFile(this.configFile, JSON.stringify(this.config, null, 2))
     } catch (err) {
@@ -241,7 +243,8 @@ export class BreakContent {
       thinkSeconds: Math.min(600, Math.max(5, Math.round(Number(config.thinkSeconds) || DEFAULT_CONFIG.thinkSeconds))),
       categories: cleanCategories(config.categories, now),
       push: { ...DEFAULT_CONFIG.push, ...config.push, barkKey: normalizeBarkKey(config.push?.barkKey ?? '') },
-      agentAppBundleId: config.agentAppBundleId || DEFAULT_CONFIG.agentAppBundleId
+      agentAppBundleId: config.agentAppBundleId || DEFAULT_CONFIG.agentAppBundleId,
+      codexAppBundleId: config.codexAppBundleId || DEFAULT_CONFIG.codexAppBundleId
     }
     const cleanCards: Flashcard[] = cards
       .filter((c) => c.front?.trim())

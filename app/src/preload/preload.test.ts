@@ -177,11 +177,11 @@ describe('preload', () => {
 
   describe('drag methods', () => {
     it('dragStart sends drag-start IPC message with coordinates', () => {
-      const dragStart = exposedAPI.dragStart as (x: number, y: number) => void
+      const dragStart = exposedAPI.dragStart as (x: number, y: number, petBottom: number) => void
 
-      dragStart(100, 200)
+      dragStart(100, 200, 40)
 
-      expect(mockSend).toHaveBeenCalledWith('drag-start', { x: 100, y: 200 })
+      expect(mockSend).toHaveBeenCalledWith('drag-start', { x: 100, y: 200, petBottom: 40 })
     })
 
     it('dragMove sends drag-move IPC message with coordinates', () => {
