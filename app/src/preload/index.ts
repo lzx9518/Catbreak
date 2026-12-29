@@ -8,6 +8,7 @@ import type {
   BreakTask,
   BreakResult,
   BreakCallback,
+  SessionSource,
   SettingsData,
   LogEntry,
   PushConfig,
@@ -95,8 +96,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openTaskTarget: (task: BreakTask): void => {
     ipcRenderer.send('break-open-task', task)
   },
-  backToAgent: (): void => {
-    ipcRenderer.send('break-back-to-agent')
+  backToAgent: (source: SessionSource): void => {
+    ipcRenderer.send('break-back-to-agent', source)
   },
   getSettings: (): Promise<SettingsData> => ipcRenderer.invoke('settings-get'),
   saveSettings: (data: SettingsData): Promise<void> => ipcRenderer.invoke('settings-save', data),

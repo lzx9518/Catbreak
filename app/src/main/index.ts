@@ -6,14 +6,16 @@ import { readFile, mkdir, writeFile } from 'fs/promises'
 import { existsSync, appendFileSync, mkdirSync } from 'fs'
 import { homedir } from 'os'
 import type { Status, MultiSessionStatus, UsageInfo, SessionSource, BreakTask, BreakResult, BreakCallback, SettingsData, PushConfig } from '../shared/types'
-import { startDevCodexWatcher, stopDevCodexWatcher } from './codex-watcher'
+import { startCodexWatcher, stopCodexWatcher } from './codex-watcher'
 import { createStatusUpdateCoalescer } from './status-update-coalescer'
 import { buildMultiSessionStatus, legacyToMultiSession, normalizeLegacyStatus, type SessionsFileFormat } from './status-state'
 import { getStatusWatchOptions } from './status-watch-options'
 import { keepOnScreen, keepPetOnScreen, type Rect } from './window-bounds'
 import { BreakCoach, type CallbackReason } from './break-coach'
+import { InterruptReader } from './interrupts'
 import { BreakContent } from './break-content'
 import { sendPhonePush } from './push'
+import { callbackText } from '../shared/callback-text'
 import { isHookConfigured, removeHooks, setupHooks } from './hooks-setup'
 import { hasCustomPet, importCustomPet, readCustomPet, IMAGE_EXTENSIONS } from './custom-pet'
 
@@ -336,8 +338,8 @@ const coach = new BreakCoach(breakContent.config.thinkSeconds * 1000, {
   onOffer: () => {
     offerBreak().catch((err) => console.error('[break] offer failed:', err))
   },
-  onCallback: (reason, busyMs) => {
-    callBack(reason, busyMs).catch((err) => console.error('[break] callback failed:', err))
+  onCallback: (reason, busyMs, source) => {
+    callBack(reason, busyMs, source).catch((err) => console.error('[break] callback failed:', err))
   }
 })
 
@@ -413,15 +415,9 @@ async function offerBreak(manual = false): Promise<void> {
   debugSnapshot('offer')
 }
 
-const CALLBACK_TEXT: Record<CallbackReason, string> = {
-  done: 'AI 做完啦，回来看看吧',
-  waiting: 'AI 在等你确认，快回来',
-  error: 'AI 遇到问题了，回来看看'
-}
-
-async function callBack(reason: CallbackReason, busyMs: number): Promise<void> {
-  const text = CALLBACK_TEXT[reason]
-  const info: BreakCallback = { reason, busySeconds: Math.round(busyMs / 1000) }
+async function callBack(reason: CallbackReason, busyMs: number, source: SessionSource): Promise<void> {
+  const text = callbackText(reason, source)
+  const info: BreakCallback = { reason, busySeconds: Math.round(busyMs / 1000), source }
   if (debug) console.log(`[break] callback ${reason} after ${info.busySeconds}s`)
   stopReading()
   if (mainWindow) {
@@ -447,12 +443,29 @@ function debugSnapshot(name: string): void {
   }, 900)
 }
 
+const interruptReader = new InterruptReader()
+let feeding = false
+let feedAgain = false
+
+// One at a time, so an older read can never be applied after a newer one.
 async function feedCoach(): Promise<void> {
+  if (feeding) {
+    feedAgain = true
+    return
+  }
+  feeding = true
   try {
-    const parsed = JSON.parse(await readFile(SESSIONS_FILE, 'utf-8')) as SessionsFileFormat
-    coach.update(parsed)
-  } catch {
-    // sessions.json missing or mid-write; the next change event will retry
+    do {
+      feedAgain = false
+      try {
+        const parsed = JSON.parse(await readFile(SESSIONS_FILE, 'utf-8')) as SessionsFileFormat
+        coach.update(parsed, Date.now(), await interruptReader.read(parsed))
+      } catch {
+        // sessions.json missing or mid-write; the next feed will retry
+      }
+    } while (feedAgain)
+  } finally {
+    feeding = false
   }
 }
 
@@ -786,8 +799,9 @@ ipcMain.on('break-test', () => {
   offerBreak().catch((err) => console.error('[break] test offer failed:', err))
 })
 
-ipcMain.on('break-back-to-agent', () => {
-  execFile('open', ['-b', breakContent.config.agentAppBundleId], (err) => {
+ipcMain.on('break-back-to-agent', (_event, source: SessionSource) => {
+  const { agentAppBundleId, codexAppBundleId } = breakContent.config
+  execFile('open', ['-b', source === 'codex' ? codexAppBundleId : agentAppBundleId], (err) => {
     if (err) console.error('[break] could not open agent app:', err.message)
   })
 })
@@ -879,7 +893,7 @@ app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return
   app.setName('小猫课间')
   await ensureStatusDir()
-  startDevCodexWatcher()
+  startCodexWatcher()
   await loadSettings()
   await breakContent.init()
   coach.setThinkMs(breakContent.config.thinkSeconds * 1000)
@@ -899,7 +913,8 @@ app.whenReady().then(async () => {
   importCards()
   watch(breakContent.inboxDir, { ...getStatusWatchOptions(), depth: 0, ignoreInitial: true, awaitWriteFinish: { stabilityThreshold: 500 } })
     .on('add', (path: string) => { if (path.endsWith('.json')) importCards() })
-  setInterval(() => coach.tick(), 1000)
+  // Not only on file changes: stopping the agent changes nothing in sessions.json.
+  setInterval(() => { void feedCoach() }, 1000)
   if (debug) {
     setInterval(() => {
       if (mainWindow && existsSync(join(STATUS_DIR, 'snap-now'))) debugSnapshot('now')
@@ -943,5 +958,5 @@ app.on('activate', () => {
 app.on('before-quit', () => {
   statusUpdateCoalescer.cancel()
   usageUpdateCoalescer.cancel()
-  stopDevCodexWatcher()
+  stopCodexWatcher()
 })

@@ -29,7 +29,7 @@ export function normalizeLegacyStatus(status: Status, now: number = Date.now()):
   const staleStatus = stripUsage(status)
 
   // Transient activity states should not remain forever across app restarts.
-  if (status.status === 'thinking' && status.action === 'Responding...') {
+  if (status.status === 'thinking' && (status.action === '在回复你…' || status.action === 'Responding...')) {
     return { ...staleStatus, status: 'done', action: '做完啦！' }
   }
   if (status.status === 'thinking' || status.status === 'working' || status.status === 'reading') {

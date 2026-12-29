@@ -18,8 +18,7 @@ import {
   askConfirmation,
   runSetupSync
 } from '../lib/setup'
-import { writePid, readPid, isProcessRunning, removePid } from '../lib/pid'
-import { CODEX_HOME } from '../codex/session-finder'
+import { readPid, isProcessRunning, removePid } from '../lib/pid'
 
 const CODEX_WATCHER_PID_FILE = path.join(COMPANION_DIR, 'codex-watcher.pid')
 
@@ -73,29 +72,6 @@ function isCodexWatcher(pid: number): boolean {
   }
 }
 
-function launchCodexWatcher(): void {
-  // Skip if Codex isn't installed
-  if (!existsSync(CODEX_HOME)) return
-
-  // Skip if already running (verify it's actually our watcher, not a stale PID)
-  const existingPid = readPid(CODEX_WATCHER_PID_FILE)
-  if (existingPid && isProcessRunning(existingPid) && isCodexWatcher(existingPid)) return
-
-  const watcherPath = path.join(__dirname, '..', 'codex', 'watcher.js')
-  if (!existsSync(watcherPath)) return
-
-  const child = spawn(process.execPath, [watcherPath], {
-    detached: true,
-    stdio: 'ignore'
-  })
-
-  if (child.pid) {
-    writePid(CODEX_WATCHER_PID_FILE, child.pid)
-  }
-
-  child.unref()
-}
-
 function stopCodexWatcher(): void {
   const pid = readPid(CODEX_WATCHER_PID_FILE)
   if (!pid) return
@@ -129,8 +105,8 @@ function launchApp(): void {
   // Unref to allow the parent process to exit independently
   child.unref()
 
-  // Also start the Codex watcher if Codex is installed
-  launchCodexWatcher()
+  // The app follows Codex itself now; stop a watcher left over from an older version.
+  stopCodexWatcher()
 
   console.log('Cat Break launched!')
 }

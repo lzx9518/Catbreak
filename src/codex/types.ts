@@ -38,6 +38,7 @@ export type EventMsgPayload =
   | TokenCountPayload
   | TaskStartedPayload
   | TaskCompletePayload
+  | TurnAbortedPayload
 
 export interface UserMessagePayload {
   type: 'user_message'
@@ -102,6 +103,12 @@ export interface TaskCompletePayload {
   type: 'task_complete'
   turn_id: string
   last_agent_message?: string
+}
+
+export interface TurnAbortedPayload {
+  type: 'turn_aborted'
+  turn_id?: string
+  reason?: string
 }
 
 // response_item subtypes

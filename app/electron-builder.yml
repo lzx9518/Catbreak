@@ -13,6 +13,8 @@ extraResources:
     to: hooks
   - from: ../lib/status-writer.js
     to: lib/status-writer.js
+  - from: ../codex
+    to: codex
 mac:
   target:
     - target: dmg

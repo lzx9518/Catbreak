@@ -12,7 +12,8 @@ const data: SettingsData = {
       { id: 'card', name: '复习卡片', emoji: '🧠', kind: 'cards', weight: 4, items: [] }
     ],
     push: { provider: 'none', ntfyTopic: '', ntfyServer: '', barkKey: '' },
-    agentAppBundleId: 'x'
+    agentAppBundleId: 'x',
+    codexAppBundleId: 'y'
   },
   cards: [{ id: 'c1', front: 'serendipity', back: '意外的好运', box: 1, due: 0 }]
 }

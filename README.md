@@ -3,12 +3,16 @@
 AI 思考的时候，桌面右下角的小猫给你一个 1 分钟的小任务：动一动、读几页书、复习一张卡片。
 AI 一做完，小猫（和你的手机）立刻叫你回来，不让你刷手机刷到忘了回来。
 
+支持 **Claude Code** 和 **Codex**（ChatGPT 桌面版里的 Codex、Codex 命令行）。
+
 基于 [agent-paperclip](https://github.com/fredruss/agent-paperclip)（MIT 许可，原版说明见 `README.agent-paperclip.md`）改造。
 
 ## 它怎么工作
 
 ```
-Claude Code hooks ──> ~/.cat-break/sessions.json ──> 小猫 App
+Claude Code hooks ─────────┐
+                           ├─> ~/.cat-break/sessions.json ──> 小猫 App
+Codex 的会话记录（只读） ──┘
   发出指令 → 思考中             AI 连续忙了 20 秒 → 弹出任务卡片（每轮一次）
   做完 / 需要你确认              → 小猫喊你回来 + 系统通知 + 手机推送
 ```
@@ -20,9 +24,9 @@ Claude Code hooks ──> ~/.cat-break/sessions.json ──> 小猫 App
   - 🧠 **复习卡片**：点一下看答案，选「记得 / 忘了」，按间隔重复自动安排下次复习（1、2、4、8、16 天）
 - 同一种任务不会连着出现两次；每天完成次数会显示在卡片底部。
 
-## 安装（Mac + Claude Code）
+## 安装（Mac）
 
-需要：macOS（Apple 芯片或 Intel 都行）、已经在用 [Claude Code](https://claude.com/claude-code)。Windows 暂时不支持。
+需要：macOS（Apple 芯片或 Intel 都行）、已经在用 [Claude Code](https://claude.com/claude-code) 或 Codex。Windows 暂时不支持。
 
 1. 到 [Releases](https://github.com/lzx9518/Catbreak/releases/latest) 下载 dmg：Apple 芯片（M1 及以后）选 `arm64`，老款 Intel Mac 选 `x64`。
 2. 打开 dmg，把「小猫课间」拖进「应用程序」。
@@ -35,10 +39,19 @@ Claude Code hooks ──> ~/.cat-break/sessions.json ──> 小猫 App
      ```
 4. 小猫出来后会问「要让小猫接上 Claude Code 吗？」，点「接上」。它会在 `~/.claude/settings.json` 里加几条 hooks（原文件先备份成 `settings.json.backup-*`）。之后**新开**的 Claude Code 会话就能让小猫感知到 AI 的状态。
    - 当时点了「以后再说」也没关系：点菜单栏的 🐱 →「接上 Claude Code…」。
-5. 试一下：在 Claude Code 里让 AI 做件要花半分钟以上的事，20 秒后小猫会弹出小任务。
+   - **Codex 不用设置**：电脑上有 `~/.codex` 文件夹，小猫启动时就会自动跟着看。小猫开着时才第一次装 Codex 的话，重开一次小猫。
+5. 试一下：在 Claude Code 或 Codex 里让 AI 做件要花半分钟以上的事，20 秒后小猫会弹出小任务。
 6. 想在手机上也收到「AI 做完啦」：右键小猫 →「设置任务…」→「📱 手机提醒」，按提示装 Bark（iPhone）或 ntfy（iPhone / 安卓）。
 
 不想用了：菜单栏 🐱 →「断开 Claude Code」，再把 App 拖进废纸篓；设置和记录在 `~/.cat-break/`，可以一起删掉。
+
+## Codex 是怎么接上的
+
+Codex 会把每个会话写进 `~/.codex/sessions/`，小猫每秒看一眼有没有新内容，只读不改，内容也不会传到网上。
+
+- 做完、出现需要你批准的命令时，小猫和手机会叫你；你自己中途停掉的，不叫。
+- 记录里看不出一条命令要不要你点头，所以申请额外权限的命令 **10 秒**还没结果，才当作在等你确认。个别本来就慢的命令可能会误报。
+- Codex 自己开的子任务做完不叫你，只看主任务。
 
 ## 启动 / 召唤小猫
 
@@ -102,7 +115,8 @@ node bin/cat-break.js setup
 | `thinkSeconds` | AI 忙多少秒后弹任务，默认 20 |
 | `categories` | 任务类型列表。每个类型有 `name`（名字）、`emoji`（图标）、`weight`（比例 0–10，0 就不出现）、`items`（内容清单，每次随机挑一条），可选 `open.target`（卡片按钮要打开的 App 名字或网址）。`kind: "cards"` 那一类是复习卡片 |
 | `push` | 手机推送，见下 |
-| `agentAppBundleId` | 「回去看看」按钮打开哪个 App，默认 Claude 桌面版；用终端可以改成 `com.apple.Terminal` |
+| `agentAppBundleId` | Claude Code 叫你时，「回去看看」打开哪个 App，默认 Claude 桌面版；用终端可以改成 `com.apple.Terminal` |
+| `codexAppBundleId` | Codex 叫你时打开哪个 App，默认 ChatGPT 桌面版（`com.openai.codex`）；用命令行版可以改成 `com.apple.Terminal` |
 
 ### 手机推送（推荐打开）
 

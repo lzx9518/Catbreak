@@ -1,217 +1,158 @@
 /**
- * Watches a Codex session file for new JSONL entries.
+ * Follows every Codex session file and reports the entries appended to it.
  *
- * Uses chokidar to detect file changes, then reads only the new content
- * appended since the last read. Detects new session files and switches
- * to watching them.
+ * Polls file sizes instead of using fs events: Codex may keep a session file open while
+ * writing, and macOS then sends no event for the directory. Polling also needs no
+ * dependencies, so the script runs as is from inside the packaged app.
  */
 
 import { open, stat } from 'fs/promises'
-import { watch } from 'chokidar'
-import type { FSWatcher } from 'chokidar'
 import type { CodexRolloutEntry } from './types'
-import { SESSIONS_DIR } from './session-finder'
+import { listSessionFiles, SESSIONS_DIR } from './session-finder'
 
 const debug = !!process.env.COMPANION_DEBUG
 const MAX_CHUNK_BYTES = 5 * 1024 * 1024 // 5 MB
-export const WINDOWS_POLL_INTERVAL_MS = 500
+const META_BYTES = 4096
+/** How often files with recent writes are checked. */
+export const ACTIVE_POLL_MS = 1_000
+/** How often all files are checked, to notice new and resumed threads. */
+export const SCAN_MS = 5_000
+const ACTIVE_FOR_MS = 60 * 60_000
 
 export type EventCallback = (entry: CodexRolloutEntry, sessionFile: string) => void
 
 interface FileState {
   offset: number
-  lineRemainder: string
-  reading: boolean
-  dirty: boolean
+  /** Bytes after the last newline; kept as bytes so a split UTF-8 character survives. */
+  remainder: Buffer
+  lastGrowth: number
+  /** Unknown until the file first grows. */
+  subagent?: boolean
 }
 
 export interface SessionWatcher {
-  close(): Promise<void>
+  close(): void
 }
 
-export interface ParsedChunk {
-  entries: CodexRolloutEntry[]
-  remainder: string
+export interface WatchOptions {
+  root?: string
+  activePollMs?: number
+  scanMs?: number
 }
 
-export function getWatchOptions(extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    persistent: true,
-    ...extra,
-    ...(process.platform === 'win32' ? { usePolling: true, interval: WINDOWS_POLL_INTERVAL_MS } : {})
-  }
-}
-
-/**
- * Parse a chunk of JSONL text while preserving incomplete trailing lines.
- */
-export function parseJsonlChunk(chunk: string, previousRemainder: string = ''): ParsedChunk {
-  const combined = previousRemainder + chunk
-  const lines = combined.split('\n')
-  let remainder = lines.pop() ?? ''
+/** Parse complete lines; returns the unfinished tail for the next read. */
+export function parseJsonlChunk(
+  chunk: Buffer,
+  previousRemainder: Buffer = Buffer.alloc(0)
+): { entries: CodexRolloutEntry[]; remainder: Buffer } {
+  const combined = Buffer.concat([previousRemainder, chunk])
+  const end = combined.lastIndexOf(0x0a) + 1
   const entries: CodexRolloutEntry[] = []
-
-  for (const line of lines) {
+  for (const line of combined.toString('utf8', 0, end).split('\n')) {
     if (!line.trim()) continue
     try {
       entries.push(JSON.parse(line) as CodexRolloutEntry)
     } catch {
-      // Skip malformed lines.
+      // Skip a malformed line
     }
   }
+  return { entries, remainder: combined.subarray(end) }
+}
 
-  // Handle JSONL files that may not end with a newline.
-  if (remainder.trim()) {
-    try {
-      entries.push(JSON.parse(remainder) as CodexRolloutEntry)
-      remainder = ''
-    } catch {
-      // Keep incomplete trailing JSON for the next read.
-    }
+async function readBytes(path: string, offset: number, length: number): Promise<Buffer> {
+  const fd = await open(path, 'r')
+  try {
+    const buf = Buffer.alloc(length)
+    const { bytesRead } = await fd.read(buf, 0, length, offset)
+    return buf.subarray(0, bytesRead)
+  } finally {
+    await fd.close()
   }
+}
 
-  return { entries, remainder }
+/** Helper threads started by Codex itself: their endings are not the user's to act on. */
+export function isSubagentMeta(head: string): boolean {
+  return /"source"\s*:\s*\{\s*"subagent"/.test(head) || /"thread_source"\s*:\s*"subagent"/.test(head)
 }
 
 /**
- * Start watching a session file for new events.
- * Calls onEvent for each new JSONL entry appended to the file.
- * Also watches the sessions directory for new session files and switches automatically.
+ * Follow all sessions. What is already in the files at startup is skipped; a file that
+ * appears later is read from its beginning.
  */
-export async function watchSession(
-  sessionFile: string,
-  onEvent: EventCallback
-): Promise<SessionWatcher> {
+export async function watchSessions(onEvent: EventCallback, options: WatchOptions = {}): Promise<SessionWatcher> {
+  const { root = SESSIONS_DIR, activePollMs = ACTIVE_POLL_MS, scanMs = SCAN_MS } = options
   const files = new Map<string, FileState>()
+  let closed = false
+  let timer: NodeJS.Timeout | null = null
+  let lastScan = Date.now()
 
-  async function addFile(filePath: string, skipExisting: boolean): Promise<void> {
-    let offset = 0
-    if (skipExisting) {
-      try {
-        const fileStat = await stat(filePath)
-        offset = fileStat.size
-      } catch {
-        offset = 0
+  async function readNew(path: string, state: FileState): Promise<void> {
+    try {
+      let { size } = await stat(path)
+      if (size < state.offset) {
+        // Rewritten shorter: old offsets mean nothing, so carry on from the new end.
+        state.offset = size
+        state.remainder = Buffer.alloc(0)
+        return
       }
+      while (size > state.offset && !closed) {
+        state.lastGrowth = Date.now()
+        state.subagent ??= isSubagentMeta((await readBytes(path, 0, META_BYTES)).toString('utf8'))
+        const chunk = await readBytes(path, state.offset, Math.min(size - state.offset, MAX_CHUNK_BYTES))
+        if (chunk.length === 0) return
+        state.offset += chunk.length
+        const parsed = parseJsonlChunk(chunk, state.remainder)
+        state.remainder = parsed.remainder
+        if (!state.subagent) for (const entry of parsed.entries) onEvent(entry, path)
+        size = (await stat(path)).size
+      }
+    } catch {
+      // Removed or unreadable right now; the next round tries again
     }
-    if (debug) console.error(`[session-watcher] tracking ${filePath} (skipExisting=${skipExisting}, offset=${offset})`)
-    files.set(filePath, { offset, lineRemainder: '', reading: false, dirty: false })
-    fileWatcher.add(filePath)
   }
 
-  async function processFile(filePath: string, state: FileState): Promise<void> {
-    if (state.reading) {
-      state.dirty = true
+  async function round(): Promise<void> {
+    const now = Date.now()
+    if (now - lastScan >= scanMs) {
+      lastScan = now
+      for (const path of await listSessionFiles(root)) {
+        let state = files.get(path)
+        if (!state) {
+          if (debug) console.error(`[session-watcher] new session file ${path}`)
+          state = { offset: 0, remainder: Buffer.alloc(0), lastGrowth: now }
+          files.set(path, state)
+        }
+        await readNew(path, state)
+      }
       return
     }
-    state.reading = true
-    state.dirty = false
+    for (const [path, state] of files) {
+      if (now - state.lastGrowth < ACTIVE_FOR_MS) await readNew(path, state)
+    }
+  }
+
+  function schedule(): void {
+    if (closed) return
+    timer = setTimeout(() => {
+      round().catch(() => {}).finally(schedule)
+    }, activePollMs)
+  }
+
+  for (const path of await listSessionFiles(root)) {
     try {
-      const fileStat = await stat(filePath)
-      if (fileStat.size <= state.offset) return
-
-      const bytesToRead = Math.min(fileStat.size - state.offset, MAX_CHUNK_BYTES)
-      const fd = await open(filePath, 'r')
-      try {
-        const buf = Buffer.alloc(bytesToRead)
-        const { bytesRead } = await fd.read(buf, 0, buf.length, state.offset)
-        if (bytesRead === 0) return
-        state.offset += bytesRead
-        state.dirty = state.offset < fileStat.size
-
-        const newContent = buf.toString('utf8', 0, bytesRead)
-        if (debug) console.error(`[session-watcher] read ${bytesRead} new bytes from ${filePath}`)
-        const parsed = parseJsonlChunk(newContent, state.lineRemainder)
-        state.lineRemainder = parsed.remainder
-
-        if (debug) console.error(`[session-watcher] parsed ${parsed.entries.length} entries`)
-        for (const entry of parsed.entries) {
-          onEvent(entry, filePath)
-        }
-      } finally {
-        await fd.close()
-      }
+      const info = await stat(path)
+      files.set(path, { offset: info.size, remainder: Buffer.alloc(0), lastGrowth: info.mtimeMs })
     } catch {
-      // File may have been removed or rotated
-    } finally {
-      state.reading = false
-      if (state.dirty) {
-        state.dirty = false
-        processFile(filePath, state)
-      }
+      // Removed mid-scan
     }
   }
-
-  // Watch session files for changes
-  const fileWatcher = watch([], getWatchOptions())
-  fileWatcher.on('change', (changedPath: string) => {
-    const state = files.get(changedPath)
-    if (!state) return
-    if (debug) console.error(`[session-watcher] change detected in ${changedPath}`)
-    processFile(changedPath, state)
-  })
-
-  // Add the initial session file (skip existing content — don't replay old events)
-  await addFile(sessionFile, true)
-
-  // Watch the sessions directory for new session files
-  let dirWatcher: FSWatcher | null = null
-  try {
-    dirWatcher = watch(SESSIONS_DIR, getWatchOptions({ depth: 3, ignoreInitial: true }))
-    if (debug) console.error(`[session-watcher] watching directory ${SESSIONS_DIR} for new session files`)
-
-    dirWatcher.on('add', (newPath: string) => {
-      if (newPath.endsWith('.jsonl') && newPath.includes('rollout-') && !files.has(newPath)) {
-        if (debug) console.error(`[session-watcher] discovered new session file ${newPath}`)
-        // Read from start — new files may already have content when the add event fires
-        addFile(newPath, false).then(() => {
-          processFile(newPath, files.get(newPath)!)
-        })
-      }
-    })
-  } catch {
-    // Sessions directory may not exist yet
-  }
+  if (debug) console.error(`[session-watcher] following ${files.size} existing files`)
+  schedule()
 
   return {
-    async close() {
-      await fileWatcher.close()
-      if (dirWatcher) await dirWatcher.close()
-    }
-  }
-}
-
-/**
- * Watch the sessions directory for the first session file to appear.
- * Returns a watcher that calls onEvent when events arrive.
- */
-export async function watchForFirstSession(
-  onEvent: EventCallback
-): Promise<SessionWatcher> {
-  let sessionWatcher: SessionWatcher | null = null
-  let found = false
-
-  const dirWatcher = watch(SESSIONS_DIR, getWatchOptions({ depth: 3, ignoreInitial: true }))
-  if (debug) console.error(`[session-watcher] waiting for first session in ${SESSIONS_DIR}`)
-
-  dirWatcher.on('add', async (newPath: string) => {
-    if (found) return
-    if (newPath.endsWith('.jsonl') && newPath.includes('rollout-')) {
-      found = true
-      if (debug) console.error(`[session-watcher] first session discovered: ${newPath}`)
-      // Found the first session file - switch to session watching
-      await dirWatcher.close()
-      sessionWatcher = await watchSession(newPath, onEvent)
-    }
-  })
-
-  return {
-    async close() {
-      if (sessionWatcher) {
-        await sessionWatcher.close()
-      } else {
-        await dirWatcher.close()
-      }
+    close() {
+      closed = true
+      if (timer) clearTimeout(timer)
     }
   }
 }

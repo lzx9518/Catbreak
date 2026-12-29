@@ -41,49 +41,58 @@ function mapFunctionCall(payload) {
             if (args.sandbox_permissions === 'require_escalated') {
                 if (args.cmd) {
                     const cmd = args.cmd.split(' ')[0];
-                    return { status: 'waiting', action: `Awaiting approval for ${cmd}...` };
+                    return { status: 'waiting', action: `等你同意跑 ${cmd}…` };
                 }
-                return { status: 'waiting', action: 'Awaiting your approval...' };
+                return { status: 'waiting', action: '需要你确认…' };
             }
             if (args.cmd) {
                 const cmd = args.cmd.split(' ')[0];
-                return { status: 'working', action: `Running ${cmd}...` };
+                return { status: 'working', action: `在跑 ${cmd}…` };
             }
         }
         catch {
             // Fall through to generic
         }
-        return { status: 'working', action: 'Running command...' };
+        return { status: 'working', action: '在跑命令…' };
     }
     if (name === 'apply_patch') {
-        return { status: 'working', action: 'Editing file...' };
+        return { status: 'working', action: '在改代码…' };
     }
     if (name === 'read_mcp_resource') {
-        return { status: 'reading', action: 'Reading resource...' };
+        return { status: 'reading', action: '在看资料…' };
     }
-    return { status: 'working', action: `Using ${name}...` };
+    return { status: 'working', action: `在用 ${name}…` };
 }
 function mapCustomToolCall(payload) {
     if (payload.name === 'apply_patch') {
-        return { status: 'working', action: 'Editing file...' };
+        return { status: 'working', action: '在改代码…' };
     }
-    return { status: 'working', action: `Using ${payload.name}...` };
+    // Newer Codex runs commands through a script tool; a request for extra permission sits in its code.
+    if (/sandbox_permissions["']?\s*:\s*["'`]require_escalated/.test(String(payload.input ?? ''))) {
+        return { status: 'waiting', action: '需要你确认…' };
+    }
+    if (payload.name === 'exec')
+        return { status: 'working', action: '在跑命令…' };
+    return { status: 'working', action: `在用 ${payload.name}…` };
 }
 function mapEventMsg(payload) {
     switch (payload.type) {
         case 'task_started':
-            return { status: 'thinking', action: 'Thinking...' };
+            return { status: 'thinking', action: '思考中…' };
         case 'task_complete':
-            return { status: 'done', action: 'All done!' };
+            return { status: 'done', action: '做完啦！' };
+        case 'turn_aborted':
+            // The user stopped it themselves: no longer busy, and nothing to call them back for.
+            return { status: 'idle', action: '已停下' };
         case 'user_message':
-            return { status: 'thinking', action: 'Thinking...' };
+            return { status: 'thinking', action: '思考中…' };
         case 'agent_reasoning':
             return {
                 status: 'thinking',
-                action: `Thinking: "${truncateText(payload.text)}"`
+                action: `思考中：「${truncateText(payload.text)}」`
             };
         case 'agent_message':
-            return { status: 'thinking', action: 'Responding...' };
+            return { status: 'thinking', action: '在回复你…' };
         case 'token_count':
             // Token count events only carry usage data, no state change
             return null;
@@ -99,14 +108,14 @@ function mapResponseItem(payload) {
             return mapCustomToolCall(payload);
         case 'function_call_output':
         case 'custom_tool_call_output':
-            return { status: 'thinking', action: 'Thinking...' };
+            return { status: 'thinking', action: '思考中…' };
         case 'message':
             // Only care about assistant messages (agent responding)
             if (payload.role === 'assistant') {
                 if (payload.phase === 'final_answer') {
-                    return { status: 'done', action: 'All done!' };
+                    return { status: 'done', action: '做完啦！' };
                 }
-                return { status: 'thinking', action: 'Responding...' };
+                return { status: 'thinking', action: '在回复你…' };
             }
             return null;
         case 'reasoning':
@@ -118,7 +127,7 @@ function mapResponseItem(payload) {
 function mapCodexEvent(entry) {
     switch (entry.type) {
         case 'session_meta':
-            return { status: 'idle', action: 'Codex session started!' };
+            return { status: 'idle', action: '开工啦！' };
         case 'turn_context':
             return null;
         case 'event_msg':

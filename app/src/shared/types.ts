@@ -132,6 +132,8 @@ export interface BreakConfig {
   push: PushConfig
   /** macOS bundle id of the app to bring forward from "回去看看" (Claude desktop by default). */
   agentAppBundleId: string
+  /** Same, for when Codex is the one calling (the ChatGPT / Codex desktop app by default). */
+  codexAppBundleId: string
 }
 
 export interface LogEntry {
@@ -150,6 +152,8 @@ export interface SettingsData {
 export interface BreakCallback {
   reason: 'done' | 'waiting' | 'error'
   busySeconds: number
+  /** Which agent is calling; decides the wording and where "回去看看" goes. */
+  source: SessionSource
 }
 
 export interface BreakAPI {
@@ -161,7 +165,7 @@ export interface BreakAPI {
   moreBreak: (task: BreakTask) => Promise<BreakTask | null>
   closePanel: () => void
   openTaskTarget: (task: BreakTask) => void
-  backToAgent: () => void
+  backToAgent: (source: SessionSource) => void
   getSettings: () => Promise<SettingsData>
   saveSettings: (data: SettingsData) => Promise<void>
   testBreak: () => void

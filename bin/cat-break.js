@@ -17,10 +17,8 @@ exports.stopAppWindows = stopAppWindows;
 exports.stopAppUnix = stopAppUnix;
 const child_process_1 = require("child_process");
 const path_1 = __importDefault(require("path"));
-const fs_1 = require("fs");
 const setup_1 = require("../lib/setup");
 const pid_1 = require("../lib/pid");
-const session_finder_1 = require("../codex/session-finder");
 const CODEX_WATCHER_PID_FILE = path_1.default.join(setup_1.COMPANION_DIR, 'codex-watcher.pid');
 async function runSetup() {
     console.log('\nCat Break Setup\n');
@@ -60,26 +58,6 @@ function isCodexWatcher(pid) {
         return false;
     }
 }
-function launchCodexWatcher() {
-    // Skip if Codex isn't installed
-    if (!(0, fs_1.existsSync)(session_finder_1.CODEX_HOME))
-        return;
-    // Skip if already running (verify it's actually our watcher, not a stale PID)
-    const existingPid = (0, pid_1.readPid)(CODEX_WATCHER_PID_FILE);
-    if (existingPid && (0, pid_1.isProcessRunning)(existingPid) && isCodexWatcher(existingPid))
-        return;
-    const watcherPath = path_1.default.join(__dirname, '..', 'codex', 'watcher.js');
-    if (!(0, fs_1.existsSync)(watcherPath))
-        return;
-    const child = (0, child_process_1.spawn)(process.execPath, [watcherPath], {
-        detached: true,
-        stdio: 'ignore'
-    });
-    if (child.pid) {
-        (0, pid_1.writePid)(CODEX_WATCHER_PID_FILE, child.pid);
-    }
-    child.unref();
-}
 function stopCodexWatcher() {
     const pid = (0, pid_1.readPid)(CODEX_WATCHER_PID_FILE);
     if (!pid)
@@ -108,8 +86,8 @@ function launchApp() {
     });
     // Unref to allow the parent process to exit independently
     child.unref();
-    // Also start the Codex watcher if Codex is installed
-    launchCodexWatcher();
+    // The app follows Codex itself now; stop a watcher left over from an older version.
+    stopCodexWatcher();
     console.log('Cat Break launched!');
 }
 function stopApp() {

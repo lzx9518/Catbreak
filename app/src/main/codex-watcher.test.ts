@@ -74,30 +74,24 @@ afterEach(() => {
   process.env.NODE_ENV = originalNodeEnv
 })
 
-describe('startDevCodexWatcher', () => {
-  it('does not spawn outside development mode', async () => {
+describe('startCodexWatcher', () => {
+  it('runs the bundled script in the installed app', async () => {
     process.env.NODE_ENV = 'production'
-    const { startDevCodexWatcher } = await import('./codex-watcher')
-
-    startDevCodexWatcher()
-
-    expect(mockSpawn).not.toHaveBeenCalled()
-  })
-
-  it('does not spawn in packaged mode', async () => {
     mockApp.isPackaged = true
-    const { startDevCodexWatcher } = await import('./codex-watcher')
+    Object.defineProperty(process, 'resourcesPath', { value: '/Applications/Cat.app/Contents/Resources', configurable: true })
+    mockSpawn.mockReturnValue(createMockChildProcess())
+    const { startCodexWatcher } = await import('./codex-watcher')
 
-    startDevCodexWatcher()
+    startCodexWatcher()
 
-    expect(mockSpawn).not.toHaveBeenCalled()
+    expect(mockSpawn.mock.calls[0][1].map(normalizePath)).toEqual(['/Applications/Cat.app/Contents/Resources/codex/watcher.js'])
   })
 
   it('does not spawn when ~/.codex is missing', async () => {
     mockExists({ codexHome: false, watcherScript: true })
-    const { startDevCodexWatcher } = await import('./codex-watcher')
+    const { startCodexWatcher } = await import('./codex-watcher')
 
-    startDevCodexWatcher()
+    startCodexWatcher()
 
     expect(mockSpawn).not.toHaveBeenCalled()
   })
@@ -105,9 +99,9 @@ describe('startDevCodexWatcher', () => {
   it('does not spawn when watcher script is missing', async () => {
     mockExists({ codexHome: true, watcherScript: false })
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const { startDevCodexWatcher } = await import('./codex-watcher')
+    const { startCodexWatcher } = await import('./codex-watcher')
 
-    startDevCodexWatcher()
+    startCodexWatcher()
 
     expect(mockSpawn).not.toHaveBeenCalled()
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Codex watcher script not found'))
@@ -117,10 +111,10 @@ describe('startDevCodexWatcher', () => {
   it('spawns only once while the watcher process is active', async () => {
     const child = createMockChildProcess()
     mockSpawn.mockReturnValue(child)
-    const { startDevCodexWatcher } = await import('./codex-watcher')
+    const { startCodexWatcher } = await import('./codex-watcher')
 
-    startDevCodexWatcher()
-    startDevCodexWatcher()
+    startCodexWatcher()
+    startCodexWatcher()
 
     expect(mockSpawn).toHaveBeenCalledTimes(1)
     expect(mockSpawn).toHaveBeenCalledWith(
@@ -131,15 +125,15 @@ describe('startDevCodexWatcher', () => {
   })
 })
 
-describe('stopDevCodexWatcher', () => {
+describe('stopCodexWatcher', () => {
   it('kills the tracked watcher and allows restart', async () => {
     const child = createMockChildProcess()
     mockSpawn.mockReturnValue(child)
-    const { startDevCodexWatcher, stopDevCodexWatcher } = await import('./codex-watcher')
+    const { startCodexWatcher, stopCodexWatcher } = await import('./codex-watcher')
 
-    startDevCodexWatcher()
-    stopDevCodexWatcher()
-    startDevCodexWatcher()
+    startCodexWatcher()
+    stopCodexWatcher()
+    startCodexWatcher()
 
     expect(child.kill).toHaveBeenCalledWith('SIGTERM')
     expect(mockSpawn).toHaveBeenCalledTimes(2)

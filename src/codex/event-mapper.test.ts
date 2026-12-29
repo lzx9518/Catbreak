@@ -14,7 +14,7 @@ function entry(type: string, payload: Record<string, unknown>): CodexRolloutEntr
 describe('mapCodexEvent', () => {
   it('maps session_meta to idle', () => {
     const result = mapCodexEvent(entry('session_meta', { id: 'abc', timestamp: '', cwd: '/', cli_version: '1.0' }))
-    expect(result).toEqual({ status: 'idle', action: 'Codex session started!' })
+    expect(result).toEqual({ status: 'idle', action: '开工啦！' })
   })
 
   it('returns null for turn_context', () => {
@@ -24,22 +24,22 @@ describe('mapCodexEvent', () => {
 
   it('maps user_message to thinking', () => {
     const result = mapCodexEvent(entry('event_msg', { type: 'user_message', message: 'hello' }))
-    expect(result).toEqual({ status: 'thinking', action: 'Thinking...' })
+    expect(result).toEqual({ status: 'thinking', action: '思考中…' })
   })
 
   it('maps task_started to thinking', () => {
     const result = mapCodexEvent(entry('event_msg', { type: 'task_started', turn_id: 'turn_1' }))
-    expect(result).toEqual({ status: 'thinking', action: 'Thinking...' })
+    expect(result).toEqual({ status: 'thinking', action: '思考中…' })
   })
 
   it('maps task_complete to done', () => {
     const result = mapCodexEvent(entry('event_msg', { type: 'task_complete', turn_id: 'turn_1' }))
-    expect(result).toEqual({ status: 'done', action: 'All done!' })
+    expect(result).toEqual({ status: 'done', action: '做完啦！' })
   })
 
   it('maps agent_reasoning to thinking with text', () => {
     const result = mapCodexEvent(entry('event_msg', { type: 'agent_reasoning', text: 'Analyzing code' }))
-    expect(result).toEqual({ status: 'thinking', action: 'Thinking: "Analyzing code"' })
+    expect(result).toEqual({ status: 'thinking', action: '思考中：「Analyzing code」' })
   })
 
   it('truncates long agent_reasoning text', () => {
@@ -51,7 +51,7 @@ describe('mapCodexEvent', () => {
 
   it('maps agent_message to thinking/responding', () => {
     const result = mapCodexEvent(entry('event_msg', { type: 'agent_message', message: 'Done' }))
-    expect(result).toEqual({ status: 'thinking', action: 'Responding...' })
+    expect(result).toEqual({ status: 'thinking', action: '在回复你…' })
   })
 
   it('returns null for token_count', () => {
@@ -69,7 +69,7 @@ describe('mapCodexEvent', () => {
       arguments: '{"cmd":"ls -la"}',
       call_id: 'call_1'
     }))
-    expect(result).toEqual({ status: 'working', action: 'Running ls...' })
+    expect(result).toEqual({ status: 'working', action: '在跑 ls…' })
   })
 
   it('maps escalated exec_command to waiting', () => {
@@ -79,7 +79,7 @@ describe('mapCodexEvent', () => {
       arguments: '{"cmd":"docker ps","sandbox_permissions":"require_escalated"}',
       call_id: 'call_1'
     }))
-    expect(result).toEqual({ status: 'waiting', action: 'Awaiting approval for docker...' })
+    expect(result).toEqual({ status: 'waiting', action: '等你同意跑 docker…' })
   })
 
   it('maps escalated exec_command without cmd to waiting', () => {
@@ -89,7 +89,7 @@ describe('mapCodexEvent', () => {
       arguments: '{"sandbox_permissions":"require_escalated"}',
       call_id: 'call_1'
     }))
-    expect(result).toEqual({ status: 'waiting', action: 'Awaiting your approval...' })
+    expect(result).toEqual({ status: 'waiting', action: '需要你确认…' })
   })
 
   it('maps shell_command function_call to working', () => {
@@ -99,7 +99,7 @@ describe('mapCodexEvent', () => {
       arguments: '{"cmd":"npm test"}',
       call_id: 'call_1'
     }))
-    expect(result).toEqual({ status: 'working', action: 'Running npm...' })
+    expect(result).toEqual({ status: 'working', action: '在跑 npm…' })
   })
 
   it('handles malformed function_call arguments gracefully', () => {
@@ -109,7 +109,7 @@ describe('mapCodexEvent', () => {
       arguments: 'not json',
       call_id: 'call_1'
     }))
-    expect(result).toEqual({ status: 'working', action: 'Running command...' })
+    expect(result).toEqual({ status: 'working', action: '在跑命令…' })
   })
 
   it('maps apply_patch function_call to working', () => {
@@ -119,7 +119,7 @@ describe('mapCodexEvent', () => {
       arguments: '{}',
       call_id: 'call_1'
     }))
-    expect(result).toEqual({ status: 'working', action: 'Editing file...' })
+    expect(result).toEqual({ status: 'working', action: '在改代码…' })
   })
 
   it('maps read_mcp_resource to reading', () => {
@@ -129,7 +129,7 @@ describe('mapCodexEvent', () => {
       arguments: '{}',
       call_id: 'call_1'
     }))
-    expect(result).toEqual({ status: 'reading', action: 'Reading resource...' })
+    expect(result).toEqual({ status: 'reading', action: '在看资料…' })
   })
 
   it('maps custom_tool_call apply_patch to working', () => {
@@ -139,7 +139,7 @@ describe('mapCodexEvent', () => {
       call_id: 'call_1',
       input: {}
     }))
-    expect(result).toEqual({ status: 'working', action: 'Editing file...' })
+    expect(result).toEqual({ status: 'working', action: '在改代码…' })
   })
 
   it('maps function_call_output to thinking', () => {
@@ -148,7 +148,7 @@ describe('mapCodexEvent', () => {
       call_id: 'call_1',
       output: 'some output'
     }))
-    expect(result).toEqual({ status: 'thinking', action: 'Thinking...' })
+    expect(result).toEqual({ status: 'thinking', action: '思考中…' })
   })
 
   it('maps custom_tool_call_output to thinking', () => {
@@ -157,7 +157,7 @@ describe('mapCodexEvent', () => {
       call_id: 'call_1',
       output: 'some output'
     }))
-    expect(result).toEqual({ status: 'thinking', action: 'Thinking...' })
+    expect(result).toEqual({ status: 'thinking', action: '思考中…' })
   })
 
   it('maps assistant message to responding', () => {
@@ -166,7 +166,7 @@ describe('mapCodexEvent', () => {
       role: 'assistant',
       content: [{ type: 'output_text', text: 'hello' }]
     }))
-    expect(result).toEqual({ status: 'thinking', action: 'Responding...' })
+    expect(result).toEqual({ status: 'thinking', action: '在回复你…' })
   })
 
   it('maps assistant final_answer message to done', () => {
@@ -176,7 +176,7 @@ describe('mapCodexEvent', () => {
       phase: 'final_answer',
       content: [{ type: 'output_text', text: 'hello' }]
     }))
-    expect(result).toEqual({ status: 'done', action: 'All done!' })
+    expect(result).toEqual({ status: 'done', action: '做完啦！' })
   })
 
   it('returns null for developer/user messages', () => {
@@ -202,7 +202,7 @@ describe('mapCodexEvent', () => {
       arguments: '{}',
       call_id: 'call_1'
     }))
-    expect(result).toEqual({ status: 'working', action: 'Using custom_tool...' })
+    expect(result).toEqual({ status: 'working', action: '在用 custom_tool…' })
   })
 })
 
@@ -325,5 +325,19 @@ describe('extractRateLimitsFromEntry', () => {
     expect(
       extractRateLimitsFromEntry(entry('session_meta', { id: 'a', timestamp: '', cwd: '/', cli_version: '1' }))
     ).toBeUndefined()
+  })
+})
+
+describe('current Codex desktop format', () => {
+  it('treats a user interruption as no longer busy', () => {
+    expect(mapCodexEvent({ timestamp: '', type: 'event_msg', payload: { type: 'turn_aborted', reason: 'interrupted' } })?.status).toBe('idle')
+  })
+
+  it('sees a permission request inside a script tool call', () => {
+    const call = (input: string): string | undefined =>
+      mapCodexEvent({ timestamp: '', type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: 'c', input } as never })?.status
+    expect(call('await tools.exec_command({cmd:"npm i",sandbox_permissions:"require_escalated"})')).toBe('waiting')
+    expect(call("await tools.exec_command({cmd,sandbox_permissions:'require_escalated'})")).toBe('waiting')
+    expect(call('await tools.exec_command({cmd:"ls"})')).toBe('working')
   })
 })
