@@ -1,17 +1,23 @@
 // @vitest-environment node
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { watch, type FSWatcher } from 'chokidar'
 import { getStatusWatchOptions } from './status-watch-options'
 
-const originalPlatform = process.platform
+let dir: string | undefined
+let watcher: FSWatcher | undefined
 
-afterEach(() => {
-  Object.defineProperty(process, 'platform', { value: originalPlatform })
+afterEach(async () => {
+  await watcher?.close()
+  watcher = undefined
+  if (dir) rmSync(dir, { recursive: true, force: true })
+  dir = undefined
 })
 
 describe('getStatusWatchOptions', () => {
-  it('enables polling on Windows', () => {
-    Object.defineProperty(process, 'platform', { value: 'win32' })
-
+  it('polls on every platform', () => {
     expect(getStatusWatchOptions()).toEqual({
       persistent: true,
       ignoreInitial: false,
@@ -20,12 +26,29 @@ describe('getStatusWatchOptions', () => {
     })
   })
 
-  it('does not enable polling on macOS', () => {
-    Object.defineProperty(process, 'platform', { value: 'darwin' })
+  it('still sees changes after the file was replaced many times in quick succession', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'cat-break-watch-'))
+    const file = join(dir, 'sessions.json')
+    let n = 0
+    const replace = (): void => {
+      writeFileSync(`${file}.tmp`, 'x'.repeat(++n))
+      renameSync(`${file}.tmp`, file)
+    }
+    replace()
 
-    expect(getStatusWatchOptions()).toEqual({
-      persistent: true,
-      ignoreInitial: false
-    })
+    const onChange = vi.fn()
+    watcher = watch(file, getStatusWatchOptions())
+    watcher.on('change', onChange)
+    await new Promise<void>((resolve) => watcher!.on('ready', () => resolve()))
+
+    for (let i = 0; i < 30; i++) {
+      replace()
+      await new Promise((resolve) => setTimeout(resolve, 2))
+    }
+    await new Promise((resolve) => setTimeout(resolve, 700))
+
+    onChange.mockClear()
+    replace()
+    await vi.waitFor(() => expect(onChange).toHaveBeenCalled(), { timeout: 3000 })
   })
 })

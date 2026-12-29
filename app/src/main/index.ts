@@ -456,6 +456,32 @@ async function feedCoach(): Promise<void> {
   }
 }
 
+const PET_RELOAD_WINDOW_MS = 60_000
+const PET_MAX_RELOADS = 3
+let petReloads: number[] = []
+
+function loadPetPage(win: BrowserWindow): void {
+  const loading = process.env.NODE_ENV === 'development'
+    ? win.loadURL('http://localhost:5173')
+    : win.loadFile(join(__dirname, '../renderer/index.html'))
+  loading.catch((err) => logToFile(`pet page failed to load: ${err}`))
+}
+
+/** Reload a pet whose renderer died. The new page starts without a card, so reset the panel too. */
+function revivePet(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  callbackShowing = false
+  setPanelOpen(false)
+  loadPetPage(mainWindow)
+  refreshPetVisibility()
+}
+
+function petRendererIsGone(): boolean {
+  if (!mainWindow) return false
+  const contents = mainWindow.webContents
+  return contents.isCrashed() || contents.getOSProcessId() === 0
+}
+
 function createWindow(): void {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize
 
@@ -488,12 +514,21 @@ function createWindow(): void {
   // Allow clicking through transparent areas
   mainWindow.setIgnoreMouseEvents(false)
 
-  // Load the renderer
-  if (process.env.NODE_ENV === 'development') {
-    mainWindow.loadURL('http://localhost:5173')
-  } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  loadPetPage(mainWindow)
+
+  // Without its renderer the transparent window is invisible, so bring the page back.
+  // Give up after a few quick crashes; opening the app again still retries.
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    const now = Date.now()
+    petReloads = petReloads.filter((t) => now - t < PET_RELOAD_WINDOW_MS)
+    const retry = petReloads.length < PET_MAX_RELOADS
+    logToFile(`pet renderer gone: ${details.reason} (exit ${details.exitCode}), ${retry ? 'reloading' : 'giving up'}`)
+    if (!retry) return
+    petReloads.push(now)
+    setTimeout(() => {
+      if (petRendererIsGone()) revivePet()
+    }, 500)
+  })
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -541,6 +576,8 @@ function openSettingsWindow(tab: 'settings' | 'stats' = 'settings'): void {
       }, 800)
     })
   }
+  // A dead settings page is just blank; close it so the menu opens a fresh one.
+  settingsWindow.webContents.on('render-process-gone', () => settingsWindow?.destroy())
   settingsWindow.on('closed', () => {
     settingsWindow = null
   })
@@ -763,8 +800,13 @@ if (!gotSingleInstanceLock) {
   app.on('second-instance', () => {
     if (hiddenByUser) setHiddenByUser(false)
     stopReading()
+    if (!mainWindow) {
+      if (app.isReady()) createWindow()
+      return
+    }
+    if (petRendererIsGone()) revivePet()
     movePetOnScreen()
-    if (mainWindow && !mainWindow.isVisible()) mainWindow.showInactive()
+    if (!mainWindow.isVisible()) mainWindow.showInactive()
   })
 }
 
